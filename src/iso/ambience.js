@@ -270,7 +270,9 @@ export function hangingLamps(kind, N) {
   let s = '';
   spots.map(([a, b, z]) => [a * N, b * N, z]).sort((p, q) => p[0] + p[1] - (q[0] + q[1])).forEach(([x, y, z], i) => {
     const [px, py] = P(x, y, z), top = P(x, y, z + 150);
-    s += `<g class="float" style="animation-delay:-${f1(rnd('hl' + i) * 4)}s">`;
+    // Cuelgan quietos: al flotar arrastraban el cordón y el halo, y el móvil tenía que repintar
+    // media sala en cada fotograma
+    s += '<g>';
     s += fadeUp(px, top[1], py - 12, 0.9);
     if (kind === 'paper') {
       const col = i % 3 === 1 ? '#f4ead2' : '#c8402e';

@@ -235,7 +235,6 @@ body.reading #toast { bottom: 80px; }
 .room-svg { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }
 /* Mientras se mueve la sala: se desplaza la imagen ya dibujada, se ve lo que hay alrededor y las animaciones esperan */
 .room-svg { transform-origin: 50% 50%; will-change: transform; }
-.room-wrap.moving .room-svg { overflow: visible; }
 .room-wrap.moving .room-svg * { animation-play-state: paused !important; }
 .room-svg .item.shelf, .room-svg .shelf-label { cursor: pointer; }
 .room-svg .item.shelf:hover { filter: brightness(1.08); }
@@ -278,7 +277,8 @@ body.reading #toast { bottom: 80px; }
 .curtain { transform-box: fill-box; transform-origin: 50% 0; animation: curtain 5s ease-in-out infinite; }
 .curtain.c2 { animation-delay: -2.5s; }
 @keyframes curtain { 0%,100% { transform: skewX(0deg); } 50% { transform: skewX(5deg); } }
-.windline { stroke-dasharray: 50 260; animation: windline 7s linear infinite; }
+/* Quietas: al recorrer todo el cielo obligaban a repintar la sala entera en cada fotograma */
+.windline { stroke-dasharray: 50 260; }
 @keyframes windline { to { stroke-dashoffset: -310; } }
 .snow { animation: snow 8s linear infinite; }
 @keyframes snow { 0% { transform: translate(0,-30px); opacity: 0; } 15% { opacity: .9; } 100% { transform: translate(18px,150px); opacity: 0; } }
@@ -295,6 +295,18 @@ body.reading #toast { bottom: 80px; }
 @keyframes wingbeat { to { transform: scaleY(.3); } }
 .flag { transform-box: fill-box; transform-origin: left center; animation: flag 1.4s ease-in-out infinite alternate; }
 @keyframes flag { from { transform: skewY(-7deg) scaleX(.94); } to { transform: skewY(6deg) scaleX(1.04); } }
+/* En el móvil, las animaciones lentas cambian unas pocas veces por segundo en vez de 60: se ven
+   casi igual y el móvil no tiene que repintar la sala sin parar (iba lenta y parpadeaba) */
+@media (pointer: coarse) {
+  .room-svg .twinkle { animation-timing-function: steps(5); }
+  .room-svg .glow, .room-svg .rune, .room-svg .ray { animation-timing-function: steps(6); }
+  .room-svg .float { animation-timing-function: steps(5); }
+  .room-svg .curtain { animation-timing-function: steps(8); }
+  .room-svg .mote, .room-svg .firefly { animation-timing-function: steps(12); }
+  .room-svg .petal, .room-svg .snow { animation-timing-function: steps(18); }
+  .room-svg .bfly { animation-timing-function: steps(28); }
+  .room-svg .bird { animation-timing-function: steps(60); }
+}
 @media (prefers-reduced-motion: reduce) { .cat-tail, .steam, .flame, .twinkle, .glow, .water, .bubble, .float, .petal, .ray, .firefly, .rune, .curtain, .windline, .snow, .mote, .bfly, .bfly .wing, .bird, .bird .flap, .flag { animation: none; } }
 
 .room-overlay {
