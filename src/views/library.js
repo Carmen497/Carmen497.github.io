@@ -6,7 +6,7 @@ import {
 } from '../store.js';
 import {
   renderRoom, roomViewBox, screenToFloor, screenToWall, CATALOG, catalogOf, canPlace, canPlaceWall,
-  footprint, itemPreview, FLOOR_OPTIONS, WALL_OPTIONS, WALL_STYLES, SEASONS, GROUPS, activeSeasons,
+  footprint, itemPreview, FLOOR_OPTIONS, WALL_OPTIONS, WALL_STYLES, SEASONS, GROUPS, activeSeasons, VIEWS, VIEW_TYPES, viewOf, viewLabel,
 } from '../iso/room.js';
 import { THEMES, themeById, applyTheme, restorePrevDecor, themeSampleRoom } from '../iso/themes.js';
 import { pickFiles } from '../importer.js';
@@ -315,6 +315,10 @@ async function roomView(container, nav) {
       if (!c.wall && c.w !== c.d) actions.append(h('button', { class: 'pill', onclick: () => rotate(sel) }, icon('rotate', 18), 'Girar'));
       if (c.wall) actions.append(h('button', { class: 'pill', onclick: () => moveWall(sel) }, icon('move', 18), 'Otra pared'));
       if (sel.type === 'shelf') actions.append(h('button', { class: 'pill', onclick: () => renameShelf(sel) }, icon('edit', 18), 'Nombre'));
+      if (VIEW_TYPES.includes(sel.type)) actions.append(h('button', { class: 'pill', onclick: () => {
+        const i = VIEWS.findIndex((v) => v[0] === viewOf(sel));
+        sel.view = VIEWS[(i + 1) % VIEWS.length][0]; draw(); saveRoom(room); renderEditBar();
+      } }, '🏞️ ', `Vista: ${viewLabel(viewOf(sel))}`));
       if (c.colorable || sel.type === 'shelf') {
         const input = h('input', { type: 'color', value: sel.color || c.color || '#888888', class: 'color-input' });
         input.addEventListener('input', () => { sel.color = input.value; draw(); });

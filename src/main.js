@@ -93,6 +93,19 @@ function showBackupNudge() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') maybeAutoBackup(); });
 
 // ---- Instalación y actualizaciones ----
+// iPhone/iPad en Safari sin instalar: explicar cómo añadirla a la pantalla de inicio (una vez a la semana como mucho)
+function iosInstallHint() {
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!ios || navigator.standalone || matchMedia('(display-mode: standalone)').matches) return;
+  try { if (Date.now() - Number(localStorage.getItem('iosHint') || 0) < 7 * 864e5) return; localStorage.setItem('iosHint', String(Date.now())); } catch {}
+  const el = h('div', { class: 'ios-hint', onclick: () => el.remove() },
+    h('strong', {}, 'Instálala en tu iPhone'),
+    h('span', {}, 'Toca Compartir ', h('span', { class: 'ios-share', 'aria-label': 'Compartir' }, '⬆︎'), ' y luego «Añadir a pantalla de inicio». Así tus libros se guardan para siempre.'),
+    h('button', { class: 'ios-hint-x', 'aria-label': 'Cerrar' }, '×'));
+  document.body.append(el);
+  setTimeout(() => el.remove(), 20000);
+}
+setTimeout(iosInstallHint, 2500);
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.__installPrompt = e; });
 
 let updateSW = null, updateReady = false;

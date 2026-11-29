@@ -3,6 +3,8 @@
 
 import { WALL_H, proj, f1, pt, poly, shade, box, faceX, faceY, floorM, cyl, hashFrac, skyColors, COMMON_DEFS } from './geom.js';
 import { wallScene, floorScene, onWalls } from './scenes.js';
+import { vista, viewOf, windowLight, VIEWS, VIEW_TYPES, viewLabel } from './ambience.js';
+export { VIEWS, VIEW_TYPES, viewOf, viewLabel };
 export { WALL_H, proj, shade };
 const SHELF_H = 128;
 export const SHELF_ROWS = 4;
@@ -339,14 +341,9 @@ function drawWallItem(it) {
   const W = c.span * 32;
   let s = '';
   if (it.type === 'window') {
-    const [a, b] = skyColors(new Date().getHours());
-    const night = a === '#1c2448';
-    s += `<defs><linearGradient id="sky-${it.id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>`;
     s += `<rect x="8" y="0" width="${W - 16}" height="66" fill="#f7efe2"/>`;
-    s += `<rect x="12" y="4" width="${W - 24}" height="58" fill="url(#sky-${it.id})"/>`;
-    if (night) s += `<circle cx="${W - 24}" cy="16" r="5" fill="#f4ecc8"/><circle cx="${W - 22}" cy="15" r="4.5" fill="${a}"/><circle cx="22" cy="12" r=".9" fill="#fff"/><circle cx="34" cy="22" r=".7" fill="#fff"/><circle cx="${W - 34}" cy="34" r=".8" fill="#fff"/>`;
-    else s += `<circle cx="${W - 22}" cy="18" r="6" fill="#fff6c8" opacity=".9"/><ellipse cx="26" cy="30" rx="9" ry="3.5" fill="#fff" opacity=".8"/>`;
-    s += `<path d="M12,${62} q${(W - 24) / 4},-14 ${(W - 24) / 2},-6 q${(W - 24) / 4},8 ${(W - 24) / 2},-8 v14 Z" fill="${night ? '#24304f' : '#7fae7a'}"/>`;
+    s += `<defs><clipPath id="wc-${it.id}"><rect x="12" y="4" width="${W - 24}" height="58"/></clipPath></defs><g clip-path="url(#wc-${it.id})">${vista(viewOf(it), 'wv-' + it.id, 12, 4, W - 24, 58)}`;
+    s += `<path d="M12,4 h${W - 24} v4 h-${W - 28} v54 h-4 Z" fill="#000" opacity=".16"/><path d="M${W / 2 + 6},6 l10,0 -22,54 h-10 Z" fill="#fff" opacity=".1"/></g>`;
     s += `<rect x="${W / 2 - 1.5}" y="4" width="3" height="58" fill="#f7efe2"/><rect x="12" y="31" width="${W - 24}" height="3" fill="#f7efe2"/>`;
     s += `<rect x="4" y="64" width="${W - 8}" height="5" fill="#e6d9c3"/>`;
     s += `<path d="M2,-4 h12 v74 q-6,-10 -12,0 Z" fill="#c25b4a" opacity=".92"/><path d="M${W - 2},-4 h-12 v74 q6,-10 12,0 Z" fill="#c25b4a" opacity=".92"/>`;
@@ -656,6 +653,15 @@ export function renderRoom(room, booksByShelf, { edit = false, selectedId = null
   for (const it of items.filter((i) => catalogOf(i.type).flat)) {
     s += `<g class="item ${it.id === selectedId ? 'selected' : ''}" data-id="${it.id}">${it.type === 'leafpile' ? drawLeafPile(it) : drawRug(it)}</g>`;
   }
+  const openings = [];
+  for (const it of items) {
+    const sp = catalogOf(it.type).span, z = WALL_ITEM_Z[it.type];
+    if (it.type === 'window') openings.push({ id: uid + it.id, wall: it.wall, u0: it.p + 0.4, u1: it.p + sp - 0.4, z0: z - 62, z1: z - 4, cols: 2, rows: 2 });
+    if (it.type === 'archwindow') openings.push({ id: uid + it.id, wall: it.wall, u0: it.p + 0.35, u1: it.p + sp - 0.35, z0: z - 88, z1: z - 20, cols: 2, rows: 3 });
+    if (it.type === 'balcony') openings.push({ id: uid + it.id, wall: it.wall, u0: it.p + 0.3, u1: it.p + sp - 0.3, z0: 2, z1: z - 20, cols: 1, rows: 1, noBeam: true });
+  }
+  const wlight = openings.length ? windowLight(openings, N) : { floor: '', beams: '' };
+  s += wlight.floor;
   // Huella del seleccionado
   if (edit && selectedId) {
     const it = items.find((i) => i.id === selectedId);
@@ -678,6 +684,7 @@ export function renderRoom(room, booksByShelf, { edit = false, selectedId = null
     s += `<g class="item ${it.type === 'shelf' ? 'shelf' : ''} ${it.id === selectedId ? 'selected' : ''}" data-id="${it.id}">${g}</g>`;
   }
 
+  s += wlight.beams;
   s += shell.fore ? `<g pointer-events="none">${shell.fore}</g>` : '';
   // Luz nocturna
   if (night) {
@@ -989,27 +996,37 @@ function themeWallItem(it, W) {
   const gold = '#d4af37';
   switch (it.type) {
     case 'balcony': {
-      const [a, b] = skyColors(new Date().getHours()), night = a === '#1c2448', st = '#a39a8d', cid = 'bc-' + it.id;
+      const st = '#a39a8d', cid = 'bc-' + it.id, D = 24, Hr = 24, d0 = 7;
       const op = 'M9,150 V36 A23,23 0 0 1 55,36 V150 Z';
-      s += `<defs><linearGradient id="${cid}s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient><clipPath id="${cid}c"><path d="${op}"/></clipPath></defs>`;
-      s += `<path d="M2,150 V36 A30,30 0 0 1 62,36 V150 Z" fill="${shade(st, 0.88)}"/>`;
-      for (let v = 40; v < 150; v += 14) s += `<path d="M2,${v} h7 M55,${v} h7" stroke="${shade(st, 0.65)}" stroke-width="1"/>`;
-      s += `<g clip-path="url(#${cid}c)"><rect width="64" height="150" fill="url(#${cid}s)"/>`;
-      s += night ? `<circle cx="44" cy="30" r="5" fill="#f4ecc8"/><circle cx="46" cy="29" r="4.5" fill="${a}"/><circle cx="18" cy="26" r=".8" fill="#fff"/><circle cx="30" cy="40" r=".7" fill="#fff"/><circle cx="50" cy="48" r=".7" fill="#fff"/>`
-        : `<circle cx="44" cy="32" r="6" fill="#fff6c8" opacity=".9"/><ellipse cx="22" cy="40" rx="9" ry="3" fill="#fff" opacity=".85"/>`;
-      s += `<path d="M9,72 L20,52 L28,62 L40,42 L55,66 V150 H9 Z" fill="${night ? '#2a3350' : '#8fa3b8'}"/><path d="M36.5,48 L40,42 L44,49 L41,47 Z M17.5,57 L20,52 L23,57 Z" fill="#fff" opacity=".9"/>`;
-      s += `<path d="M9,84 Q22,72 34,80 T55,76 V150 H9 Z" fill="${night ? '#1d2a3a' : '#6f9f5f'}"/>`;
-      s += `<path d="M9,94 Q30,86 55,96 V150 H9 Z" fill="${night ? '#1a2633' : '#93c27a'}"/>`;
-      s += `<path d="M28,150 Q22,122 32,106 T29,90" stroke="${night ? '#4a5a8a' : '#7fc3e8'}" stroke-width="3.5" fill="none"/>`;
-      for (const [x, y] of [[14, 84], [18, 86], [46, 82], [50, 85], [40, 98], [16, 104]]) s += `<circle cx="${x}" cy="${y}" r="2.6" fill="${night ? '#16222c' : '#4f7f45'}"/>`;
-      s += `<path d="M40,104 h6 v-4 l-3,-3 -3,3 Z M47,106 h5 v-3 l-2.5,-2.5 -2.5,2.5 Z" fill="${night ? '#ffd27a' : '#e8dcc4'}"/></g>`;
-      // Suelo del balcón y balaustrada
-      s += `<path d="M9,150 V131 H55 V150 Z" fill="${shade(st, 1.08)}"/><rect x="9" y="108" width="46" height="4" fill="${shade(st, 1.15)}"/><rect x="9" y="127" width="46" height="4" fill="${shade(st, 0.95)}"/>`;
-      for (let x = 12; x < 53; x += 5.5) s += `<path d="M${x},112 q-1.6,3 0,7.5 q1.6,4.5 0,7.5 h2.8 q-1.6,-3 0,-7.5 q1.6,-4.5 0,-7.5 Z" fill="${st}"/>`;
-      s += `<rect x="9" y="108" width="4" height="23" fill="${shade(st, 1.05)}"/><rect x="51" y="108" width="4" height="23" fill="${shade(st, 1.05)}"/>`;
-      // Cortinas de terciopelo recogidas y arco
-      s += `<path d="M9,30 q11,36 1,80 l-1,40 V30 Z" fill="#7a2230"/><path d="M55,30 q-11,36 -1,80 l1,40 V30 Z" fill="#7a2230"/><path d="M9,30 q7,30 3,64" stroke="#9a3444" stroke-width="1.4" fill="none"/>`;
-      s += `<path d="M9,150 V36 A23,23 0 0 1 55,36 V150" stroke="${shade(st, 1.15)}" stroke-width="2" fill="none"/><path d="M28,6 h8 l-1,9 h-6 Z" fill="${shade(st, 1.12)}"/>`;
+      let g = `<defs><clipPath id="${cid}c"><path d="${op}"/></clipPath><linearGradient id="${cid}j" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${shade(st, 0.62)}"/><stop offset="1" stop-color="${shade(st, 0.8)}"/></linearGradient>`
+        + `<linearGradient id="${cid}f" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="${shade(st, 1.05)}"/><stop offset="1" stop-color="${shade(st, 1.2)}"/></linearGradient></defs>`;
+      // Marco de piedra con dovelas
+      g += `<path d="M1,150 V36 A31,31 0 0 1 63,36 V150 Z" fill="${shade(st, 0.92)}"/>`;
+      for (let i = 0; i <= 8; i++) { const a = Math.PI + (i * Math.PI) / 8; g += `<path d="M${f1(32 + Math.cos(a) * 23)},${f1(36 + Math.sin(a) * 23)} L${f1(32 + Math.cos(a) * 31)},${f1(36 + Math.sin(a) * 31)}" stroke="${shade(st, 0.7)}" stroke-width="1"/>`; }
+      for (let v = 46; v < 150; v += 13) g += `<path d="M1,${v} h8 M55,${v} h8" stroke="${shade(st, 0.7)}" stroke-width="1"/>`;
+      g += `<g clip-path="url(#${cid}c)">${vista(viewOf(it), cid + 'v', 9, 13, 46 + D, 96)}`;
+      // Suelo del balcón (sale hacia fuera)
+      g += `<path d="M9,150 L${9 + D},${150 - D} H${55 + D} L55,150 Z" fill="url(#${cid}f)"/>`;
+      for (let k = 1; k < 4; k++) g += `<path d="M${f1(9 + (D * k) / 4)},${f1(150 - (D * k) / 4)} H${f1(55 + (D * k) / 4)}" stroke="${shade(st, 0.85)}" stroke-width=".6"/>`;
+      // Barandilla del fondo (en el borde del balcón)
+      const by = 150 - D, bx0 = 9 + D;
+      g += `<rect x="${bx0}" y="${by - 3}" width="50" height="3" fill="${shade(st, 0.9)}"/>`;
+      for (let x = bx0 + 2; x < bx0 + 48; x += 5) g += `<path d="M${x},${by - Hr + 4} q-1.6,3 0,7 q1.8,4 0,8 l0,2 h3 l0,-2 q-1.8,-4 0,-8 q1.6,-4 0,-7 Z" fill="${st}"/><path d="M${x + 2},${by - Hr + 4} q1.2,4 0,9" stroke="${shade(st, 0.7)}" stroke-width=".8" fill="none"/>`;
+      g += `<rect x="${bx0 - 1}" y="${by - Hr}" width="52" height="4.5" fill="${shade(st, 1.12)}"/><rect x="${bx0 - 1}" y="${by - Hr}" width="52" height="1.3" fill="${shade(st, 1.3)}"/>`;
+      // Maceta con flores en la esquina del fondo
+      g += `<path d="M${bx0 + 1},${by - 2} l1,-8 h9 l1,8 Z" fill="#b4623e"/><circle cx="${bx0 + 4}" cy="${by - 12}" r="3.5" fill="#5f8f45"/><circle cx="${bx0 + 9}" cy="${by - 13}" r="4" fill="#6fa055"/>`;
+      for (const [dx, dy, cc] of [[3, -14, '#e0475a'], [8, -16, '#f2c94c'], [11, -12, '#e0475a'], [5, -10, '#f29ab0']]) g += `<circle cx="${bx0 + dx}" cy="${by + dy}" r="1.6" fill="${cc}"/>`;
+      // Barandilla del lado (perpendicular a la pared, se ve en diagonal)
+      for (let k = 0.12; k < 1; k += 0.13) { const x = 9 + D * k, y = 150 - D * k; g += `<path d="M${f1(x)},${f1(y - Hr + 4)} q-1.4,3 0,7 q1.6,4 0,8 v${f1(Hr - 19)} h3 v${f1(19 - Hr)} q-1.6,-4 0,-8 q1.4,-4 0,-7 Z" fill="${shade(st, 0.88)}"/>`; }
+      g += `<path d="M9,${150 - Hr} L${9 + D},${150 - D - Hr} v4.5 L9,${154.5 - Hr} Z" fill="${shade(st, 1.08)}"/><path d="M9,150 L${9 + D},${150 - D} v-3 L9,147 Z" fill="${shade(st, 0.85)}"/>`;
+      // Grosor del muro (el hueco tiene fondo)
+      g += `<path d="${op} M${9 + d0},${150 - d0} V${36 - d0} A23,23 0 0 1 ${55 + d0},${36 - d0} V${150 - d0} Z" fill="url(#${cid}j)" fill-rule="evenodd"/>`;
+      g += `<path d="M9,150 V36 A23,23 0 0 1 32,13" stroke="#000" stroke-width="3" fill="none" opacity=".12"/></g>`;
+      // Cortinas de terciopelo recogidas, arco y clave
+      g += `<path d="M9,30 q11,36 1,80 l-1,40 V30 Z" fill="#7a2230"/><path d="M55,30 q-11,36 -1,80 l1,40 V30 Z" fill="#7a2230"/><path d="M9,30 q7,30 3,64" stroke="#9a3444" stroke-width="1.4" fill="none"/><path d="M55,30 q-7,30 -3,64" stroke="#5a1822" stroke-width="1.4" fill="none"/>`;
+      g += `<rect x="8" y="92" width="6" height="3" rx="1.5" fill="#d4af37"/><rect x="50" y="92" width="6" height="3" rx="1.5" fill="#d4af37"/>`;
+      g += `<path d="M9,150 V36 A23,23 0 0 1 55,36 V150" stroke="${shade(st, 1.15)}" stroke-width="2" fill="none"/><path d="M27,3 h10 l-1.5,11 h-7 Z" fill="${shade(st, 1.12)}"/><path d="M27,3 h10 l-.4,3 h-9.2 Z" fill="#fff" opacity=".2"/>`;
+      s += it.wall === 'a' ? `<g transform="translate(64,0) scale(-1,1)">${g}</g>` : g;
       break;
     }
     case 'antlers':
@@ -1045,13 +1062,9 @@ function themeWallItem(it, W) {
       break;
     }
     case 'archwindow': {
-      const [a, b] = skyColors(new Date().getHours());
-      const night = a === '#1c2448', fr = '#ddd5c6';
-      s += `<defs><linearGradient id="sky-${it.id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>`;
-      s += `<path d="M6,92 V32 a26,26 0 0 1 52,0 V92 Z" fill="${fr}"/><path d="M11,88 V33 a21,21 0 0 1 42,0 V88 Z" fill="url(#sky-${it.id})"/>`;
-      s += night ? `<circle cx="42" cy="26" r="5" fill="#f4ecc8"/><circle cx="44" cy="25" r="4.5" fill="${a}"/><circle cx="20" cy="30" r=".9" fill="#fff"/><circle cx="26" cy="46" r=".7" fill="#fff"/>`
-        : `<circle cx="42" cy="28" r="6" fill="#fff6c8" opacity=".9"/><ellipse cx="22" cy="44" rx="8" ry="3" fill="#fff" opacity=".8"/>`;
-      s += `<path d="M11,88 q10,-14 21,-8 q11,6 21,-10 v18 Z" fill="${night ? '#24304f' : '#7fae7a'}"/>`;
+      const fr = '#ddd5c6', ap = 'M11,88 V33 a21,21 0 0 1 42,0 V88 Z';
+      s += `<defs><clipPath id="ac-${it.id}"><path d="${ap}"/></clipPath></defs><path d="M6,92 V32 a26,26 0 0 1 52,0 V92 Z" fill="${fr}"/>`;
+      s += `<g clip-path="url(#ac-${it.id})">${vista(viewOf(it), 'av-' + it.id, 11, 12, 42, 76)}<path d="M11,88 V33 a21,21 0 0 1 42,0 V88 h-4 V34 a17,17 0 0 0 -34,0 V88 Z" fill="#000" opacity=".14"/></g>`;
       s += `<path d="M32,12 V88 M11,52 H53 M11,70 H53" stroke="${fr}" stroke-width="2.5"/><rect x="2" y="88" width="60" height="6" fill="${shade(fr, 0.85)}"/>`;
       break;
     }

@@ -8,6 +8,7 @@ import {
 } from '../backup.js';
 import { applyAppTheme, APP_VERSION } from '../main.js';
 import { pickFiles } from '../importer.js';
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 export async function renderSettings(root) {
   const app = await getAppSettings();
@@ -200,7 +201,10 @@ export async function renderSettings(root) {
 
   // Instalación
   page.append(section('Instalar y actualizar',
-    h('p', { class: 'muted small' }, 'Instálala desde el navegador (menú ⋮ → «Instalar aplicación» o «Añadir a pantalla de inicio»). Se actualiza sola: cuando haya una versión nueva se aplicará al salir de la app, sin interrumpir tu lectura.'),
+    IS_IOS
+      ? h('p', { class: 'muted small' }, 'En iPhone o iPad: ábrela en Safari, toca el botón Compartir (el cuadrado con la flecha) y elige «Añadir a pantalla de inicio». Así se abre como una app, sin barras, y tus libros quedan guardados de forma permanente.')
+      : h('p', { class: 'muted small' }, 'Instálala desde el navegador (menú ⋮ → «Instalar aplicación» o «Añadir a pantalla de inicio»).'),
+    h('p', { class: 'muted small' }, 'Se actualiza sola: cuando haya una versión nueva se aplicará al salir de la app, sin interrumpir tu lectura. También puedes buscarla tú cuando quieras con el botón de abajo.'),
     h('p', { class: 'small' }, `Versión ${APP_VERSION}`),
     window.__installPrompt ? btn('Instalar ahora', async () => { window.__installPrompt.prompt(); }, 'primary') : null,
     btn('Buscar actualizaciones', async () => {

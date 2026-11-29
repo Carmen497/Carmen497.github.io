@@ -6,6 +6,7 @@
 //   fore    → lo que va por delante de los muebles (rayos de luz, pétalos, la parte delantera de la cúpula…)
 //   lights  → lo que brilla y no se apaga con el modo noche (velas flotantes, luciérnagas…)
 import { WALL_H as H, proj, f1, poly, shade, box, cyl, faceX, faceY, floorM, hashFrac as rnd, skyColors } from './geom.js';
+import { chandelier, hangingLamps, floorInlay, fairyRing, motes, butterflies, birds, pennant, timeMode } from './ambience.js';
 
 const BIG = 4000;
 const P = (x, y, z) => proj(x, y, z).map(f1);
@@ -102,7 +103,9 @@ function castle(room, N, uid) {
   merl.sort((a, b) => a[0] + a[1] - (b[0] + b[1]));
   let back3d = merl.map(([x, y, a, b]) => box(x, y, H, a, b, 20, shade(w, 0.96)) + box(x - 0.02, y - 0.02, H + 20, a + 0.04, b + 0.04, 3, shade(w, 1.08))).join('');
   back3d += pil(0, 0) + pil(N - 0.4, 0) + pil(0, N - 0.4);
-  return { walls, back3d, bg, defs };
+  back3d = `<g transform="${floorM(0, 0, 0.4)}">${floorInlay('compass', N, uid)}</g>` + back3d;
+  back3d += pennant(0.16, 0.16, H, '#8c2b3a') + pennant(N - 0.24, 0.16, H, '#2e4a7a') + pennant(0.16, N - 0.24, H, '#d4af37');
+  return { walls, back3d, bg: bg + birds(N, timeMode() === 'night' ? 0 : 5), defs, lights: motes(N, N * 1.5, '#fff6d6', [40, 220]) };
 }
 
 // ---- Taberna: piedra abajo, yeso con entramado de vigas arriba, hierbas colgando ----
@@ -142,7 +145,7 @@ function tavern(room, N) {
   };
   for (let x = 1.3, i = 0; x < N - 0.5; x += 1.6 + rnd('hx' + i) * 0.8, i++) hang(x, 0.12, i % 3 === 2 ? 2 : i % 2);
   for (let y = 1.6, i = 0; y < N - 0.5; y += 1.7 + rnd('hy' + i) * 0.8, i++) hang(0.12, y, (i + 1) % 3 === 2 ? 2 : i % 2);
-  return { walls, back3d, fore };
+  return { walls, back3d, fore, lights: chandelier('wheel', N) + motes(N, N * 2, '#ffe2a8') };
 }
 
 // ---- Cabaña de montaña: troncos de distintos tonos, postes en las esquinas, nieve y montañas nevadas detrás ----
@@ -180,7 +183,7 @@ function cabin(room, N, uid) {
     }
   }
   back3d += post(0.05, 0.05) + post(N - 0.17, 0.05) + post(0.05, N - 0.17);
-  return { bg: sky.bg, walls, back3d, defs, cap: '#f2f5f8', noBaseboard: true };
+  return { bg: sky.bg, walls, back3d, defs, cap: '#f2f5f8', noBaseboard: true, lights: chandelier('antler', N) };
 }
 
 // Montañas nevadas con pinos y nieve cayendo (fondo de la cabaña)
@@ -278,6 +281,7 @@ function wind(room, N, uid) {
     const [x, y] = P(0.6 + rnd('fx' + i) * (N - 1.2), 0.6 + rnd('fy' + i) * (N - 1.2), 120 + rnd('fz' + i) * 110);
     lights += `<g class="float" style="animation-delay:-${f1(rnd('fd' + i) * 4)}s"><circle cx="${x}" cy="${y}" r="12" fill="#cfe0ff" opacity=".18"/><circle cx="${x}" cy="${y}" r="5" fill="#e6eeff" opacity=".5"/><circle cx="${x}" cy="${y}" r="2.2" fill="#fff"/></g>`;
   }
+  lights += hangingLamps('star', N);
   return { bg, walls, back3d, fore, lights, defs, noBaseboard: true, cap: shade(w, 1.05) };
 }
 
@@ -303,7 +307,7 @@ function victorian(room, N, uid) {
     s += `<rect y="${top - 5}" width="${W}" height="7" fill="${shade(wood, 1.15)}"/><rect y="${top - 5}" width="${W}" height="1.6" fill="${shade(wood, 1.5)}"/><rect y="${H - 10}" width="${W}" height="10" fill="${shade(wood, 0.62)}"/>`;
     return s;
   });
-  return { walls, defs, noBaseboard: true };
+  return { walls, defs, noBaseboard: true, back3d: `<g transform="${floorM(0, 0, 0.4)}">${floorInlay('medallion', N, uid)}</g>`, lights: chandelier('crystal', N) + motes(N, N * 1.5, '#fff3cf') };
 }
 
 // ---- Castillo de cuento: papel rosa con flores de lis, friso blanco y dorado, cortinajes y destellos ----
@@ -419,7 +423,7 @@ function zen(room, N, uid) {
     const [x, y] = P(0.3 + rnd('px' + i) * (N - 0.6), 0.3 + rnd('py' + i) * (N - 0.6), 70 + rnd('pz' + i) * 160);
     fore += `<ellipse class="petal" style="animation-delay:-${f1(rnd('pd' + i) * 9)}s" cx="${x}" cy="${y}" rx="2.8" ry="1.6" fill="${i % 4 ? '#f6c1d0' : '#fbe1e8'}"/>`;
   }
-  return { walls, defs, fore, noBaseboard: true };
+  return { walls, defs, fore, noBaseboard: true, lights: hangingLamps('paper', N) };
 }
 
 // ---- Bosque de hadas: al aire libre, con árboles alrededor, copas, matorrales y rayos de luz ----
@@ -516,7 +520,9 @@ function forest(room, N, uid, night) {
     if (dark) lights += `<g class="firefly" style="animation-delay:-${f1(rnd('fd' + i) * 6)}s"><circle cx="${x}" cy="${y}" r="7" fill="url(#glow)"/><circle cx="${x}" cy="${y}" r="1.5" fill="#f8ff9a"/></g>`;
     else fore += `<circle class="twinkle t${i % 3}" cx="${x}" cy="${y}" r="1.3" fill="#fffbe0" opacity=".9"/>`;
   }
-  return { bg, back3d, fore, lights, defs, hideWalls: true };
+  const ring = fairyRing(N, dark);
+  if (!dark) fore += butterflies(N, Math.round(N * 0.6));
+  return { bg, back3d: ring.back + back3d, fore, lights: lights + ring.glow, defs, hideWalls: true };
 }
 
 // ---- Cúpula botánica: invernadero de hierro blanco y cristal, con jardín fuera y cúpula encima ----
@@ -592,7 +598,9 @@ function glasshouse(room, N, uid, night) {
   for (let i = 0; i <= N; i += 2) { fore += frontPost(P(N, i, 0), P(N, i, H)) + frontPost(P(i, N, 0), P(i, N, H)); }
   for (const z of [H, H - 74]) fore += frontPost(P(N, 0, z), P(N, N, z)) + frontPost(P(0, N, z), P(N, N, z));
   fore += `<path d="${pathOf([P(N, 0, H), P(N, N, H), P(N, N, 0), P(N, 0, 0)])}Z" fill="#eafaf6" opacity=".05"/><path d="${pathOf([P(0, N, H), P(N, N, H), P(N, N, 0), P(0, N, 0)])}Z" fill="#eafaf6" opacity=".05"/>`;
-  return { bg, walls, back3d, defs, noBaseboard: true, cap: '#eef2ee' };
+  back3d = `<g transform="${floorM(0, 0, 0.4)}">${floorInlay('mosaic', N, uid)}</g>` + back3d;
+  fore = hangingLamps('basket', N) + (dark ? '' : butterflies(N, Math.round(N * 0.6)));
+  return { bg, walls, back3d, fore, defs, noBaseboard: true, cap: '#eef2ee' };
 }
 
 // =====================================================================================
