@@ -26,8 +26,66 @@ function cleanStr(s) {
     .replace(/[‐‑]/g, '-');
 }
 
+// Letras «codificadas»: algunos PDF no dicen qué letra es cada dibujo de su fuente y el texto sale
+// como símbolos («+RODÃ…»). Casi siempre cada letra está desplazada un número fijo de posiciones
+// (o metida en la zona privada U+F000 de las fuentes de símbolos). Se mide cómo de «legible»
+// es el texto de cada fuente y, si no lo es, se prueba qué desplazamiento lo vuelve legible.
+const FREQ = 'eaosrnidlctumpbgvyqhfzjñáéíóú';
+const isOk = (c) => /[\p{L}\p{N}.,;:¿?¡!«»"'“”‘’()\-—–…]/u.test(c);
+export function readability(str) {
+  const chars = [...str.replace(/\s+/g, '')];
+  if (!chars.length) return { n: 0, ok: 1, latin: 1, vowels: 0.4 };
+  let ok = 0, latin = 0, letters = 0, vowels = 0, freq = 0;
+  for (const c of chars) {
+    if (isOk(c)) ok++;
+    const l = c.toLowerCase();
+    if (/[0-9]/.test(l)) latin++;
+    if (/[a-zñáéíóúü]/.test(l)) { latin++; letters++; if (/[aeiouáéíóú]/.test(l)) vowels++; }
+    if (FREQ.includes(l)) freq++;
+  }
+  return { n: chars.length, letters, ok: ok / chars.length, latin: latin / chars.length, vowels: letters ? vowels / letters : 0.4, freq: freq / chars.length };
+}
+// Prudente: solo se toca una fuente claramente ilegible (muchos símbolos, o cientos de letras
+// casi sin vocales). Fuentes de adornos, versalitas o glosarios («AAN, AHA…») se dejan como están.
+const legible = (r) => r.n < 60 || (r.ok > 0.7 && r.latin > 0.45 && (r.letters < 200 || r.vowels > 0.2));
+const goodText = (r) => r.ok > 0.85 && r.latin > 0.6 && r.letters >= 40 && r.vowels > 0.3 && r.vowels < 0.6;
+const shiftStr = (str, base, k) => {
+  let out = '';
+  for (const ch of str) {
+    let c = ch.codePointAt(0);
+    if (base && c >= 0xF000 && c <= 0xF0FF) c -= 0xF000;
+    if (c < 0x250) c += k;
+    out += c > 0 && c < 0x10FFFF ? String.fromCodePoint(c) : '';
+  }
+  return out;
+};
+// fontName → función que arregla sus textos (solo para las fuentes ilegibles)
+export function findFixes(pagesItems) {
+  const byFont = new Map();
+  for (const items of pagesItems) for (const it of items) {
+    if (!it.str) continue;
+    const cur = byFont.get(it.fontName) || '';
+    if (cur.length < 4000) byFont.set(it.fontName, cur + it.str + ' ');
+  }
+  const fixes = new Map();
+  for (const [font, sample] of byFont) {
+    const r0 = readability(sample);
+    if (legible(r0)) continue;
+    let best = null;
+    for (const base of [0, 1]) for (let k = -96; k <= 96; k++) {
+      if (!k && !base) continue;
+      const r = readability(shiftStr(sample, base, k));
+      if (!goodText(r) || r.freq < r0.freq + 0.15) continue;
+      const score = r.freq + r.ok;
+      if (!best || score > best.score) best = { base, k, score };
+    }
+    if (best) fixes.set(font, (str) => shiftStr(str, best.base, best.k));
+  }
+  return fixes;
+}
+
 // Agrupa los fragmentos de texto de una página en filas (todavía sin unir)
-function groupRows(items) {
+function groupRows(items, fixes) {
   const rows = [];
   for (const it of items) {
     if (!it.str || !it.str.trim()) continue;
@@ -35,7 +93,8 @@ function groupRows(items) {
     // Texto girado (marcas de agua, notas en el margen): no es parte de la lectura
     if (Math.abs(b) > Math.abs(a) * 0.3) continue;
     const size = Math.abs(d) || it.height || 10;
-    const str = cleanStr(it.str);
+    const fix = fixes?.get(it.fontName);
+    const str = cleanStr(fix ? fix(it.str) : it.str);
     if (!str.trim()) continue;
     let row = rows.find((r) => Math.abs(r.y - y) < Math.min(size, r.base) * 0.45);
     if (!row) { row = { y, base: size, parts: [] }; rows.push(row); }
@@ -78,7 +137,10 @@ function finishRow(r) {
   if (/^(?:\S {1,3}){3,}\S$/.test(text.trim()) && text.trim().split(/ +/).every((t) => t.length === 1)) {
     text = text.trim().split(/ {2,}/).map((w) => w.replace(/ /g, '')).join(' ');
   }
-  r.text = text.replace(/\s+/g, ' ').trim();
+  r.text = text.replace(/\s+/g, ' ').trim()
+    // Índices: «Capítulo 3 ........ 45» o «Por el autor ______ 342» → «Capítulo 3»
+    .replace(/\s*(?:_{3,}|(?:[.·…∙]\s?){5,})[\s_.·…∙]*\d{0,4}\s*$/, '')
+    .replace(/(\S)\s*(?:_{3,}|(?:[.·…∙]\s?){5,})[\s_.·…∙]*(\d{1,4}\b)/g, '$1 $2');
   r.x = r.parts[0].x;
   r.right = last ? last.x + last.w : r.x;
   // Tamaño de la fila = el de la mayoría de sus letras
@@ -124,20 +186,22 @@ export async function pdfToEpub(file, onProgress = () => {}) {
   let info = {};
   try { info = (await pdf.getMetadata()).info || {}; } catch {}
 
-  const rawPages = [];
+  const pageItems = [];
   for (let i = 1; i <= pdf.numPages; i++) {
     // Una página rota no debe impedir convertir el resto del libro
     try {
       const page = await pdf.getPage(i);
       const content = await page.getTextContent();
-      rawPages.push(groupRows(content.items));
+      pageItems.push(content.items.map(({ str, transform, width, height, fontName }) => ({ str, transform, width, height, fontName })));
       page.cleanup();
     } catch (e) {
       console.warn('página pdf', i, e);
-      rawPages.push([]);
+      pageItems.push([]);
     }
     onProgress(i / pdf.numPages * 0.85, `Leyendo página ${i} de ${pdf.numPages}`);
   }
+  const fixes = findFixes(pageItems);
+  const rawPages = pageItems.map((items) => groupRows(items, fixes));
   // Tamaño normal de la letra (contando caracteres, para que las capitales no cuenten)
   const count = new Map();
   let chars = 0;
@@ -152,6 +216,14 @@ export async function pdfToEpub(file, onProgress = () => {}) {
   const totalChars = pages.flat().reduce((n, l) => n + l.text.length, 0);
   if (totalChars < pdf.numPages * 40) {
     throw new Error('Este PDF parece escaneado (imágenes sin texto) y no se puede convertir a EPUB.');
+  }
+  // Muestra repartida por todo el libro
+  const flatText = pages.flat().map((l) => l.text);
+  const step = Math.max(1, Math.floor(flatText.length / 400));
+  const sample = flatText.filter((_, i) => i % step === 0).join(' ');
+  const rd = readability(sample);
+  if (rd.n > 200 && (rd.ok < 0.6 || rd.latin < 0.4)) {
+    throw new Error('Este PDF guarda las letras como dibujos sin decir qué letra es cada uno, y solo saldrían símbolos. No se puede convertir: si lo encuentras en EPUB, se leerá bien.');
   }
 
   // Quitar cabeceras/pies repetidos y números de página
@@ -171,7 +243,8 @@ export async function pdfToEpub(file, onProgress = () => {}) {
   const watermark = (k) => k.length >= 8 && k.length <= 80 && (anywhere.get(k) || 0) >= Math.max(4, pdf.numPages * 0.5)
     && (/www\.|https?:|\.com|\.net|\.org|@|descargad|download|©|copyright|todos los derechos|prohibid/i.test(k) || pdf.numPages >= 20);
   const clean = pages.map((lines) => lines.filter((l, idx) => {
-    if (/^[-–—\s]*\d{1,4}[-–—\s]*$/.test(l.text)) return false;
+    // (un número grande solo es el de un capítulo: ese se queda)
+    if (/^[-–—\s]*\d{1,4}[-–—\s]*$/.test(l.text)) return l.size >= bodySize0 * 1.5;
     if (/^(p[aá]g(ina)?\.?\s*)?\d{1,4}\s*(de|of|\/)\s*\d{1,4}$/i.test(l.text)) return false; // «Página 3 de 200»
     const k = l.text.replace(/\d+/g, '#');
     const edge = idx < 2 || idx >= lines.length - 2;
@@ -209,12 +282,48 @@ export async function pdfToEpub(file, onProgress = () => {}) {
   let headRatio = 1.25;
   const bigLines = all.filter((l) => l.size > bodySize * 1.25 && l.text.length < 90 && /[\p{L}\p{N}]/u.test(l.text)).length;
   if (bigLines > Math.max(20, pdf.numPages * 1.5)) headRatio = 1.6;
+  // Parece un título corto: un número, «Capítulo 4», «Uno», hasta tres palabras
+  const strictLabel = (t) => KEYWORD.test(t) || /^[\d\s.:\-–—IVXLCDM]+$/.test(t);
+  const labelLike = (t) => KEYWORD.test(t) || /^[\d\s.:\-–—IVXLCDM]+$/.test(t) || (t.split(/\s+/).length <= 3 && !/[,;]$/.test(t));
+  let bigText = false;
   let pagesInChapter = 0;
   clean.forEach((lines, pIdx) => {
     pagesInChapter++;
     lines.forEach((l, i) => {
       const prevL = lines[i - 1];
-      const isBig = l.size > bodySize * headRatio && l.text.length < 90;
+      // Hay libros que empiezan cada capítulo con unas líneas en letra grande: siguen siendo texto,
+      // no título. Se nota en dos cosas:
+      //  - una línea grande que empieza en minúscula con una frase acabada en medio («hablar. Cincelados…»),
+      //    y las grandes que la siguen
+      //  - el texto normal que viene después continúa la frase del «título» («…músculos de la» / «cadera que…»)
+      // (un título sí puede tener dos líneas o varias frases: «¡Eureka! Las claves…», «(En el que…» / «…una tarta)»)
+      const large = l.size > bodySize * headRatio;
+      const lower = /^[^\p{L}]*\p{Ll}/u.test(l.text);
+      const sentence = large && ((lower && (/\p{L}{2}[.!?…]\s+\p{L}/u.test(l.text) || /\p{L}\.$/u.test(l.text)))
+        || (bigText && !strictLabel(l.text)));
+      const keep = chap?.titleLines?.length && labelLike(chap.titleLines[0]) ? 1 : 0;
+      const continues = !large && lower && chap?.titleOpen && chap.titleLines?.length >= keep + 2
+        && prevL && prevL.y - l.y < lineGap * 2.2 * Math.max(1, prevL.size / bodySize)
+        && !/[.!?…:;»"”)\]]$/.test(chap.titleLines[chap.titleLines.length - 1]);
+      if ((sentence || continues) && chap?.titleOpen && chap.titleLines?.length) {
+        // Las líneas grandes que se tomaron por título vuelven al texto. Se queda como título solo
+        // la primera si parece uno («9», «Capítulo 9», «Uno»)
+        const moved = chap.titleLines.splice(keep);
+        if (keep) {
+          chap.title = chap.titleLines[0];
+          chap.html[chap.titleIdx] = `<h2>${esc(chap.title)}</h2>`;
+          chap.html.length = chap.titleIdx + 1;
+        } else {
+          // Ni siquiera había título: se deshace el capítulo nuevo
+          chap.html.length = chap.titleIdx;
+          if (!chap.html.length && chapters.length > 1) { chapters.pop(); chap = chapters[chapters.length - 1]; }
+          else chap.title = null;
+        }
+        para = moved.join(' ');
+      }
+      if (sentence && chap) chap.titleOpen = false;
+      bigText = sentence;
+      const isBig = large && l.text.length < 90 && !sentence;
       if (isBig && !/[\p{L}\p{N}]/u.test(l.text)) { flush(); para = l.text; flush(); return; }
       const keyword = !isBig && KEYWORD.test(l.text) && l.text.length < 60 && !/[,;]$/.test(l.text)
         && (!prevL || prevL.y - l.y > lineGap * 1.45) && !para.trim().endsWith('-');
@@ -224,10 +333,13 @@ export async function pdfToEpub(file, onProgress = () => {}) {
         const prev = lines[i - 1];
         if (prev && prev.size > bodySize * headRatio && chap?.titleOpen && chap.title.length < 120) {
           chap.title += ' ' + l.text;
-          chap.html[chap.html.length - 1] = `<h2>${esc(chap.title)}</h2>`;
+          chap.titleLines.push(l.text);
+          chap.html[chap.titleIdx] = `<h2>${esc(chap.title)}</h2>`;
         } else {
           newChapter(l.text);
           chap.titleOpen = true;
+          chap.titleLines = [l.text];
+          chap.titleIdx = chap.html.length;
           chap.html.push(`<h2>${esc(l.text)}</h2>`);
           pagesInChapter = 0;
         }
@@ -235,12 +347,15 @@ export async function pdfToEpub(file, onProgress = () => {}) {
       }
       if (chap) chap.titleOpen = false;
       const prev = i > 0 ? lines[i - 1] : null;
-      const bigGap = prev && prev.y - l.y > lineGap * 1.45;
+      // Con letra grande las líneas van más separadas: eso no es un párrafo nuevo
+      const bigGap = prev && prev.y - l.y > lineGap * 1.45 * Math.max(1, Math.min(prev.size, l.size) / bodySize);
       const indented = l.x - leftMargin > bodySize * 0.8;
       const prevShort = prev && prev.right < rightEdge - bodySize * 3 && /[.!?:»"”)]$/.test(prev.text);
       // Una línea que empieza con raya de diálogo tras una frase terminada es otra intervención
       const newDialogue = /^[—―–]\s?[¿¡«"“A-ZÁÉÍÓÚÑÜ]/.test(l.text) && /[.?!…»"”]$/.test(para.trim());
-      if (newDialogue) flush();
+      const sizeJump = prev ? Math.abs(prev.size - l.size) > bodySize * 0.3 : large;
+      // (salvo que la frase siga en minúscula: «…músculos de la» / «cadera que…»)
+      if (newDialogue || (sizeJump && !lower && !/[-\u00AD¬]$/.test(para))) flush();
       else if (!prev && pIdx > 0) {
         // Continuación desde la página anterior
         if (indented) flush();

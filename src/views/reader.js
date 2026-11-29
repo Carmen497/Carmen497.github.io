@@ -92,6 +92,17 @@ function forceInlineFont(doc, font) {
   }
 }
 
+// Libros cuyo texto usa símbolos privados que solo entiende la letra que trae el libro (algunos
+// EPUB «protegidos»): con otra letra salían cuadrados y símbolos en vez de letras. En esos
+// capítulos se deja la letra del libro.
+function needsOwnFont(doc) {
+  if (doc.__rinconOwn != null) return doc.__rinconOwn;
+  const t = ((doc.body || doc.querySelector?.('body'))?.textContent || '').replace(/\s+/g, '').slice(0, 6000);
+  const odd = (t.match(/[\uE000-\uF8FF]/g) || []).length;
+  return (doc.__rinconOwn = t.length > 40 && odd / t.length > 0.15);
+}
+const docSettings = (doc, s) => (needsOwnFont(doc) ? { ...s, font: 'original' } : s);
+
 function userCss(s) {
   const { bg, fg, accent } = themeColors(s);
   const font = fontStack(s.font);
@@ -257,7 +268,7 @@ export async function renderReader(root, bookId) {
     if (!head) return;
     const st = doc.createElementNS(XHTML, 'style');
     st.setAttribute('id', 'rincon-user');
-    st.textContent = userCss(s);
+    st.textContent = userCss(docSettings(doc, s));
     head.append(fontsNode(doc, (tag) => doc.createElementNS(XHTML, tag)), st);
   });
   // Al cambiar de letra: preparar la nueva antes de aplicar el estilo
@@ -274,7 +285,7 @@ export async function renderReader(root, bookId) {
       const doc = sec.document;
       const st = doc?.getElementById?.('rincon-user');
       if (!st) return;
-      st.textContent = userCss(s);
+      st.textContent = userCss(docSettings(doc, s));
       setFonts(doc, (tag) => doc.createElementNS(XHTML, tag));
     });
   }
@@ -283,8 +294,9 @@ export async function renderReader(root, bookId) {
     setFonts(doc, (tag) => doc.createElement(tag));
     let st = doc.getElementById('rincon-user');
     if (!st) { st = doc.createElement('style'); st.id = 'rincon-user'; doc.head.append(st); }
-    st.textContent = userCss(s);
-    forceInlineFont(doc, fontStack(s.font));
+    const ds = docSettings(doc, s);
+    st.textContent = userCss(ds);
+    forceInlineFont(doc, fontStack(ds.font));
     doc.documentElement.lang ||= book.language || 'es';
     if (!doc.__rinconSel) {
       doc.__rinconSel = true;
