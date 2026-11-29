@@ -233,6 +233,10 @@ body.reading #toast { bottom: 80px; }
   background: radial-gradient(ellipse at 50% 40%, var(--room-bg1), var(--room-bg2));
 }
 .room-svg { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }
+/* Mientras se mueve la sala: se desplaza la imagen ya dibujada, se ve lo que hay alrededor y las animaciones esperan */
+.room-svg { transform-origin: 50% 50%; will-change: transform; }
+.room-wrap.moving .room-svg { overflow: visible; }
+.room-wrap.moving .room-svg * { animation-play-state: paused !important; }
 .room-svg .item.shelf, .room-svg .shelf-label { cursor: pointer; }
 .room-svg .item.shelf:hover { filter: brightness(1.08); }
 .room-wrap.editing .item { cursor: grab; }
@@ -253,7 +257,7 @@ body.reading #toast { bottom: 80px; }
 .twinkle { animation: twinkle 2.4s ease-in-out infinite; }
 .twinkle.t1 { animation-delay: .8s; } .twinkle.t2 { animation-delay: 1.6s; }
 @keyframes twinkle { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
-.glow { mix-blend-mode: screen; animation: glow 4s ease-in-out infinite; }
+.glow { animation: glow 4s ease-in-out infinite; }
 .glow.fire { animation-duration: 1.2s; }
 @keyframes glow { 0%,100% { opacity: .85; } 50% { opacity: 1; } }
 .water { stroke-dasharray: 3 3; animation: water .7s linear infinite; }
@@ -265,7 +269,7 @@ body.reading #toast { bottom: 80px; }
 @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 .petal { transform-box: fill-box; animation: petal 9s linear infinite; }
 @keyframes petal { 0% { transform: translate(0,-20px) rotate(0); opacity: 0; } 10% { opacity: 1; } 90% { opacity: 1; } 100% { transform: translate(40px,90px) rotate(300deg); opacity: 0; } }
-.ray { animation: ray 6s ease-in-out infinite; mix-blend-mode: screen; }
+.ray { animation: ray 6s ease-in-out infinite; }
 @keyframes ray { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
 .firefly { animation: firefly 6s ease-in-out infinite; }
 @keyframes firefly { 0%,100% { transform: translate(0,0); opacity: .3; } 30% { opacity: 1; } 50% { transform: translate(8px,-10px); opacity: .9; } 75% { transform: translate(-6px,-4px); opacity: .4; } }

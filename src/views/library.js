@@ -75,10 +75,33 @@ async function roomView(container, nav) {
   // ---- Vista (zoom y desplazamiento) ----
   const base = roomViewBox(room.size);
   let view = { cx: base.x + base.w / 2, cy: base.y + base.h / 2, scale: 1 };
+  // Mover o acercar la sala con el dedo: cambiar el viewBox obliga a redibujar toda la sala (cientos
+  // de piezas, luces y animaciones) en cada movimiento, y en el móvil parpadeaba y se quedaba colgada.
+  // Mientras dura el gesto solo se desplaza la imagen ya dibujada (con una transformación, que hace
+  // la tarjeta gráfica) y las animaciones se paran; al soltar se redibuja una sola vez.
+  let shown = null, raf = 0, settle = 0;
   const applyView = () => {
+    cancelAnimationFrame(raf); raf = 0; clearTimeout(settle);
     const w = base.w / view.scale, hh = base.h / view.scale;
     svg.setAttribute('viewBox', `${view.cx - w / 2} ${view.cy - hh / 2} ${w} ${hh}`);
+    svg.style.transform = '';
+    wrap.classList.remove('moving');
+    shown = { ...view };
   };
+  const previewView = () => {
+    if (!shown) { applyView(); return; }
+    wrap.classList.add('moving');
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      const r = wrap.getBoundingClientRect();
+      const k0 = Math.min(r.width / (base.w / shown.scale), r.height / (base.h / shown.scale));
+      const z = view.scale / shown.scale;
+      svg.style.transform = `translate(${z * k0 * (shown.cx - view.cx)}px, ${z * k0 * (shown.cy - view.cy)}px) scale(${z})`;
+    });
+  };
+  // Rueda del ratón: se redibuja cuando deja de girar
+  const settleView = (ms) => { clearTimeout(settle); settle = setTimeout(applyView, ms); };
   const clampView = () => {
     view.scale = Math.min(Math.max(4, room.size / 2.5), Math.max(0.8, view.scale)); // en salas grandes se puede acercar más
     view.cx = Math.min(base.x + base.w, Math.max(base.x, view.cx));
@@ -110,7 +133,7 @@ async function roomView(container, nav) {
   const pointers = new Map();
   let gesture = null;
   svg.addEventListener('pointerdown', (e) => {
-    svg.setPointerCapture(e.pointerId);
+    try { svg.setPointerCapture(e.pointerId); } catch {}
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
       const target = e.target.closest('[data-id]');
@@ -137,18 +160,18 @@ async function roomView(container, nav) {
     if (gesture.type === 'pinch' && pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       view.scale = gesture.start.scale * (Math.hypot(a.x - b.x, a.y - b.y) / gesture.dist);
-      clampView(); applyView();
+      clampView(); previewView();
       return;
     }
     const dx = e.clientX - gesture.sx, dy = e.clientY - gesture.sy;
     if (gesture.type === 'tap' && Math.hypot(dx, dy) > 7) gesture.type = gesture.drag ? 'drag' : 'pan';
     if (gesture.type === 'pan') {
-      const rect = svg.getBoundingClientRect();
+      const rect = wrap.getBoundingClientRect();
       const k = (base.w / view.scale) / rect.width;
       const kk = Math.max(k, (base.h / view.scale) / rect.height);
       view.cx = gesture.start.cx - dx * kk;
       view.cy = gesture.start.cy - dy * kk;
-      clampView(); applyView();
+      clampView(); previewView();
     } else if (gesture.type === 'drag') {
       const p = toSvg(e.clientX, e.clientY);
       const it = gesture.drag.it;
@@ -171,14 +194,22 @@ async function roomView(container, nav) {
     if (!gesture) return;
     if (gesture.type === 'tap' && pointers.size === 0) onTap(e, gesture.id);
     if (gesture.type === 'drag') saveRoom(room);
-    if (pointers.size === 0) gesture = null;
+    if (pointers.size === 0) {
+      if (gesture.type === 'pan' || gesture.type === 'pinch') applyView();
+      gesture = null;
+    } else if (gesture.type === 'pinch') {
+      // Al levantar uno de los dos dedos se sigue moviendo con el otro
+      const [a] = [...pointers.values()];
+      applyView();
+      gesture = { type: 'pan', sx: a.x, sy: a.y, start: { ...view } };
+    }
   };
   svg.addEventListener('pointerup', end);
   svg.addEventListener('pointercancel', end);
   svg.addEventListener('wheel', (e) => {
     e.preventDefault();
     view.scale *= e.deltaY < 0 ? 1.12 : 1 / 1.12;
-    clampView(); applyView();
+    clampView(); previewView(); settleView(180);
   }, { passive: false });
 
   function onTap(e, id) {

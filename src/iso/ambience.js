@@ -201,13 +201,13 @@ export function windowLight(openings, N) {
       const q = [at(ua, za), at(ub, za), at(ub, zb), at(ua, zb)].map(([x, y]) => P(x, y, 0.4));
       panes += `<path d="M${q.map((p) => p.join(',')).join(' L')} Z"/>`;
     }
-    floor += `<g fill="url(#${gid}f)" opacity="${opF}" style="mix-blend-mode:screen">${panes}</g>`;
+    floor += `<g fill="url(#${gid}f)" opacity="${opF}">${panes}</g>`;
     // Haz de luz: envolvente de la abertura y la mancha del suelo
     const wp = (u, z) => (o.wall === 'b' ? P(u, 0.02, z) : P(0.02, u, z));
     const pts = hull([wp(o.u0, o.z0), wp(o.u1, o.z0), wp(o.u0, o.z1), wp(o.u1, o.z1), ...[[o.u0, o.z0], [o.u1, o.z0], [o.u0, o.z1], [o.u1, o.z1]].map(([u, z]) => P(...at(u, z), 0))]);
     const top = wp((o.u0 + o.u1) / 2, o.z1), bot = P(...at((o.u0 + o.u1) / 2, o.z1), 0);
     defs += `<linearGradient id="${gid}b" gradientUnits="userSpaceOnUse" x1="${top[0]}" y1="${top[1]}" x2="${bot[0]}" y2="${bot[1]}"><stop offset="0" stop-color="${col}" stop-opacity="0"/><stop offset=".35" stop-color="${col}" stop-opacity=".9"/><stop offset=".7" stop-color="${col}" stop-opacity=".6"/><stop offset="1" stop-color="${col}" stop-opacity=".05"/></linearGradient>`;
-    if (opB && !o.noBeam) beams += `<path class="ray" d="M${pts.map((p) => p.join(',')).join(' L')} Z" fill="url(#${gid}b)" opacity="${opB}" style="mix-blend-mode:screen"/>`;
+    if (opB && !o.noBeam) beams += `<path class="ray" d="M${pts.map((p) => p.join(',')).join(' L')} Z" fill="url(#${gid}b)" opacity="${opB}"/>`;
   }
   return { floor: floor && `<defs>${defs}</defs><g pointer-events="none">${floor}</g>`, beams: beams && `<g pointer-events="none">${beams}</g>` };
 }
