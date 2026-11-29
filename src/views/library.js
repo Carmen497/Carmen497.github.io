@@ -87,12 +87,12 @@ async function roomView(container, nav) {
   // la tarjeta gráfica) y las animaciones se paran; al soltar se redibuja una sola vez.
   let shown = null, raf = 0, settle = 0;
   const useRaster = () => raster && !edit;
-  let snap = null, snapGen = 0, snapTimer = 0, roomCss = null;
+  let snap = null, snapGen = 0, snapTimer = 0, roomCss = null, dirty = true;
   // Coloca la imagen pintada según la vista actual (se mueve y escala sin volver a pintarla)
   const placeCanvas = () => {
     if (!snap) return;
-    const z = view.scale / snap.view.scale, k = z * snap.k;
-    canvas.style.transform = `translate(${k * (snap.view.cx - view.cx)}px, ${k * (snap.view.cy - view.cy)}px) scale(${z})`;
+    const z = view.scale / snap.scale, k = z * snap.k;
+    canvas.style.transform = `translate(${k * (snap.cx - view.cx)}px, ${k * (snap.cy - view.cy)}px) scale(${z})`;
   };
   const cssText = () => roomCss ??= [...document.styleSheets]
     .flatMap((sh) => { try { return [...sh.cssRules]; } catch { return []; } })
@@ -101,16 +101,22 @@ async function roomView(container, nav) {
   async function takeSnap() {
     const gen = ++snapGen;
     const r = wrap.getBoundingClientRect();
-    if (!r.width || !r.height) return;
+    // Si la sala aún no está en pantalla, se vuelve a intentar en un momento
+    if (!r.width || !r.height) { if (wrap.isConnected || !shown) snapTimer = setTimeout(takeSnap, 250); return; }
     const v = { ...view };
     const k = Math.min(r.width / (base.w / v.scale), r.height / (base.h / v.scale));
-    const M = 1.6, cw = r.width * M, ch = r.height * M;
-    const dpr = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(7e6 / (cw * ch)));
+    // Se pinta la sala entera (más media pantalla alrededor), así al arrastrar nunca se llega al
+    // borde de la imagen. Si de tan cerca la imagen saldría enorme, solo lo que se ve y bastante margen.
+    const maxPx = 8e6, devPx = Math.min(2, window.devicePixelRatio || 1);
+    let cw = base.w * k + r.width, ch = base.h * k + r.height, cx = base.x + base.w / 2, cy = base.y + base.h / 2;
+    let full = Math.sqrt(maxPx / (cw * ch)) >= Math.min(devPx, 1.4);
+    if (!full) { cw = r.width * 2.2; ch = r.height * 2.2; cx = v.cx; cy = v.cy; }
+    const dpr = Math.min(devPx, Math.sqrt(maxPx / (cw * ch)));
     const W = Math.round(cw * dpr), H = Math.round(ch * dpr);
     const uw = cw / k, uh = ch / k;
     const clone = svg.cloneNode(true);
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-    clone.setAttribute('viewBox', `${v.cx - uw / 2} ${v.cy - uh / 2} ${uw} ${uh}`);
+    clone.setAttribute('viewBox', `${cx - uw / 2} ${cy - uh / 2} ${uw} ${uh}`);
     clone.setAttribute('width', W); clone.setAttribute('height', H);
     clone.removeAttribute('style');
     clone.setAttribute('data-theme', document.documentElement.dataset.theme || 'light');
@@ -126,7 +132,8 @@ async function roomView(container, nav) {
       canvas.width = W; canvas.height = H;
       Object.assign(canvas.style, { width: cw + 'px', height: ch + 'px', left: (r.width - cw) / 2 + 'px', top: (r.height - ch) / 2 + 'px' });
       canvas.getContext('2d').drawImage(img, 0, 0, W, H);
-      snap = { view: v, k };
+      snap = { cx, cy, scale: v.scale, k, full };
+      dirty = false;
       placeCanvas();
       wrap.classList.add('raster');
     } catch { /* si no se puede pintar, se queda la sala normal */ }
@@ -135,9 +142,11 @@ async function roomView(container, nav) {
   const scheduleSnap = () => {
     clearTimeout(snapTimer);
     if (!useRaster()) { wrap.classList.remove('raster'); return; }
+    // Si la imagen ya tiene toda la sala a este tamaño, no hace falta pintarla otra vez
+    if (!dirty && snap?.full && snap.scale === view.scale) return;
     snapTimer = setTimeout(takeSnap, 60);
   };
-  if (raster) new ResizeObserver(() => { if (shown) scheduleSnap(); }).observe(wrap);
+  if (raster) new ResizeObserver(() => { dirty = true; if (shown) scheduleSnap(); }).observe(wrap);
   const applyView = () => {
     cancelAnimationFrame(raf); raf = 0; clearTimeout(settle);
     const w = base.w / view.scale, hh = base.h / view.scale;
@@ -150,7 +159,7 @@ async function roomView(container, nav) {
   const previewView = () => {
     if (!shown) { applyView(); return; }
     if (useRaster() && snap) {
-      clearTimeout(snapTimer); snapGen++; // una imagen a medio pintar ya no sirve
+      if (!snap.full || snap.scale !== view.scale) { clearTimeout(snapTimer); snapGen++; } // una imagen a medio pintar ya no sirve
       if (!raf) raf = requestAnimationFrame(() => { raf = 0; placeCanvas(); });
       return;
     }
@@ -174,6 +183,7 @@ async function roomView(container, nav) {
 
   function draw() {
     svg.innerHTML = renderRoom(room, booksByShelf(), { edit, selectedId, night });
+    dirty = true;
     applyView();
   }
   // En pantallas verticales (móvil), acercar para que la sala llene más
