@@ -229,12 +229,17 @@ body.reading #toast { bottom: 80px; }
 /* ---------- Biblioteca: sala ---------- */
 .lib-content { flex: 1; position: relative; min-height: 0; display: flex; flex-direction: column; }
 .room-wrap {
-  flex: 1; min-height: 0; position: relative; overflow: hidden;
+  flex: 1; min-height: 0; position: relative; overflow: hidden; isolation: isolate;
   background: radial-gradient(ellipse at 50% 40%, var(--room-bg1), var(--room-bg2));
 }
 .room-svg { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }
 /* Mientras se mueve la sala: se desplaza la imagen ya dibujada, se ve lo que hay alrededor y las animaciones esperan */
-.room-svg { transform-origin: 50% 50%; will-change: transform; }
+.room-svg { transform-origin: 50% 50%; position: relative; z-index: 1; }
+/* Móvil: se ve la imagen ya pintada; la sala de verdad queda invisible encima (para tocar) y quieta */
+.room-raster { position: absolute; left: 0; top: 0; display: none; pointer-events: none; transform-origin: 50% 50%; }
+.room-wrap.raster .room-raster { display: block; }
+.room-wrap.raster .room-svg { opacity: 0; }
+.room-wrap.raster .room-svg *, .room-wrap.editing .room-svg * { animation: none !important; }
 .room-wrap.moving .room-svg * { animation-play-state: paused !important; }
 .room-svg .item.shelf, .room-svg .shelf-label { cursor: pointer; }
 .room-svg .item.shelf:hover { filter: brightness(1.08); }

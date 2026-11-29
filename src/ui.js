@@ -99,7 +99,10 @@ export function sheet(content, { title, tall = false, onClose, cls = '' } = {}) 
 
   // Deslizar hacia abajo desde la cabecera para cerrar
   let startY = null;
-  head.addEventListener('pointerdown', (e) => { startY = e.clientY; head.setPointerCapture(e.pointerId); });
+  head.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return; // el botón de cerrar tiene que recibir su toque
+    startY = e.clientY; try { head.setPointerCapture(e.pointerId); } catch {}
+  });
   head.addEventListener('pointermove', (e) => {
     if (startY == null) return;
     const dy = Math.max(0, e.clientY - startY);

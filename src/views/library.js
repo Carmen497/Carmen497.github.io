@@ -62,7 +62,13 @@ async function roomView(container, nav) {
 
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('class', 'room-svg');
-  const wrap = h('div', { class: 'room-wrap' }, svg);
+  // En el móvil la sala se enseña como una imagen ya pintada (canvas): la sala de verdad (svg) queda
+  // invisible encima solo para saber qué tocas. Así el móvil no repinta cientos de piezas al moverla
+  // ni con animaciones, que era lo que la hacía ir lenta y parpadear. Al soltar se pinta una imagen
+  // nueva (un poco más grande que la pantalla, para que al arrastrar no se vea el borde).
+  const canvas = h('canvas', { class: 'room-raster' });
+  const wrap = h('div', { class: 'room-wrap' }, canvas, svg);
+  const raster = matchMedia('(pointer: coarse)').matches;
   const overlay = h('div', { class: 'room-overlay' });
   container.append(wrap, overlay);
 
@@ -80,6 +86,58 @@ async function roomView(container, nav) {
   // Mientras dura el gesto solo se desplaza la imagen ya dibujada (con una transformación, que hace
   // la tarjeta gráfica) y las animaciones se paran; al soltar se redibuja una sola vez.
   let shown = null, raf = 0, settle = 0;
+  const useRaster = () => raster && !edit;
+  let snap = null, snapGen = 0, snapTimer = 0, roomCss = null;
+  // Coloca la imagen pintada según la vista actual (se mueve y escala sin volver a pintarla)
+  const placeCanvas = () => {
+    if (!snap) return;
+    const z = view.scale / snap.view.scale, k = z * snap.k;
+    canvas.style.transform = `translate(${k * (snap.view.cx - view.cx)}px, ${k * (snap.view.cy - view.cy)}px) scale(${z})`;
+  };
+  const cssText = () => roomCss ??= [...document.styleSheets]
+    .flatMap((sh) => { try { return [...sh.cssRules]; } catch { return []; } })
+    .filter((r) => !(r instanceof CSSFontFaceRule) && !(r instanceof CSSImportRule))
+    .map((r) => r.cssText).join('\n');
+  async function takeSnap() {
+    const gen = ++snapGen;
+    const r = wrap.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const v = { ...view };
+    const k = Math.min(r.width / (base.w / v.scale), r.height / (base.h / v.scale));
+    const M = 1.6, cw = r.width * M, ch = r.height * M;
+    const dpr = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(7e6 / (cw * ch)));
+    const W = Math.round(cw * dpr), H = Math.round(ch * dpr);
+    const uw = cw / k, uh = ch / k;
+    const clone = svg.cloneNode(true);
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('viewBox', `${v.cx - uw / 2} ${v.cy - uh / 2} ${uw} ${uh}`);
+    clone.setAttribute('width', W); clone.setAttribute('height', H);
+    clone.removeAttribute('style');
+    clone.setAttribute('data-theme', document.documentElement.dataset.theme || 'light');
+    const st = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+    st.textContent = cssText() + `\nsvg.room-svg { width: ${W}px !important; height: ${H}px !important; transform: none !important; opacity: 1 !important; }`;
+    clone.prepend(st);
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }));
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      if (gen !== snapGen || !useRaster()) return;
+      canvas.width = W; canvas.height = H;
+      Object.assign(canvas.style, { width: cw + 'px', height: ch + 'px', left: (r.width - cw) / 2 + 'px', top: (r.height - ch) / 2 + 'px' });
+      canvas.getContext('2d').drawImage(img, 0, 0, W, H);
+      snap = { view: v, k };
+      placeCanvas();
+      wrap.classList.add('raster');
+    } catch { /* si no se puede pintar, se queda la sala normal */ }
+    finally { URL.revokeObjectURL(url); }
+  }
+  const scheduleSnap = () => {
+    clearTimeout(snapTimer);
+    if (!useRaster()) { wrap.classList.remove('raster'); return; }
+    snapTimer = setTimeout(takeSnap, 60);
+  };
+  if (raster) new ResizeObserver(() => { if (shown) scheduleSnap(); }).observe(wrap);
   const applyView = () => {
     cancelAnimationFrame(raf); raf = 0; clearTimeout(settle);
     const w = base.w / view.scale, hh = base.h / view.scale;
@@ -87,9 +145,15 @@ async function roomView(container, nav) {
     svg.style.transform = '';
     wrap.classList.remove('moving');
     shown = { ...view };
+    if (useRaster()) { placeCanvas(); scheduleSnap(); } else wrap.classList.remove('raster');
   };
   const previewView = () => {
     if (!shown) { applyView(); return; }
+    if (useRaster() && snap) {
+      clearTimeout(snapTimer); snapGen++; // una imagen a medio pintar ya no sirve
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; placeCanvas(); });
+      return;
+    }
     wrap.classList.add('moving');
     if (raf) return;
     raf = requestAnimationFrame(() => {
