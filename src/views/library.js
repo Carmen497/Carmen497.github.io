@@ -80,7 +80,7 @@ async function roomView(container, nav) {
   const booksByShelf = () => booksForShelves(room.items, books);
 
   // ---- Vista (zoom y desplazamiento) ----
-  const base = roomViewBox(room.size);
+  const base = roomViewBox(room.size, room);
   let view = { cx: base.x + base.w / 2, cy: base.y + base.h / 2, scale: 1 };
   // Mover o acercar la sala con el dedo: cambiar el viewBox obliga a redibujar toda la sala (cientos
   // de piezas, luces y animaciones) en cada movimiento, y en el móvil parpadeaba y se quedaba colgada.
@@ -185,6 +185,9 @@ async function roomView(container, nav) {
   function draw() {
     syncStack(room);
     svg.innerHTML = renderRoom(room, booksByShelf(), { edit, selectedId, night });
+    // Si la sala se ha hecho más alta (o más baja) por las estanterías apiladas, el encuadre crece con ella
+    const nb = roomViewBox(room.size, room);
+    if (nb.h !== base.h) { view.cy += (nb.y - base.y) / 2; Object.assign(base, nb); clampView(); }
     dirty = true;
     applyView();
   }
@@ -215,7 +218,8 @@ async function roomView(container, nav) {
       const target = e.target.closest('[data-id]');
       const id = target?.dataset.id;
       gesture = { type: 'tap', sx: e.clientX, sy: e.clientY, id, start: { ...view } };
-      if (edit && id && id === selectedId) {
+      // En Decorar cualquier objeto se arrastra directamente (no hace falta tocarlo antes)
+      if (edit && id && !placing && room.items.some((i) => i.id === id)) {
         const it = baseOf(room, room.items.find((i) => i.id === id));
         const p = toSvg(e.clientX, e.clientY);
         const f = screenToFloor(p.x, p.y);
@@ -240,7 +244,10 @@ async function roomView(container, nav) {
       return;
     }
     const dx = e.clientX - gesture.sx, dy = e.clientY - gesture.sy;
-    if (gesture.type === 'tap' && Math.hypot(dx, dy) > 7) gesture.type = gesture.drag ? 'drag' : 'pan';
+    if (gesture.type === 'tap' && Math.hypot(dx, dy) > 7) {
+      gesture.type = gesture.drag ? 'drag' : 'pan';
+      if (gesture.drag && selectedId !== gesture.id) { selectedId = gesture.id; draw(); renderEditBar(); }
+    }
     if (gesture.type === 'pan') {
       const rect = wrap.getBoundingClientRect();
       const k = (base.w / view.scale) / rect.width;
@@ -582,7 +589,7 @@ async function roomView(container, nav) {
       });
       if (!fits) return toast('Hay objetos fuera de ese tamaño. Muévelos primero.');
       room.size = n; saveRoom(room);
-      Object.assign(base, roomViewBox(n));
+      Object.assign(base, roomViewBox(n, room));
       view = { cx: base.x + base.w / 2, cy: base.y + base.h / 2, scale: 1 };
       draw(); s.close(); roomOptions();
     }
@@ -603,7 +610,7 @@ async function roomView(container, nav) {
     for (const t of THEMES) {
       const pv = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       const sample = themeSampleRoom(t);
-      const vb = roomViewBox(8);
+      const vb = roomViewBox(8, sample);
       pv.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
       pv.innerHTML = renderRoom(sample, SAMPLE_BOOKS, { labels: false, uid: 'th-' + t.id + '-' });
       const on = room.theme === t.id, mine = !on && room.decors?.[t.id];

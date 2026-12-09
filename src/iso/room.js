@@ -1,7 +1,7 @@
 // Dibujo de la biblioteca en vista isométrica (SVG generado).
 // Coordenadas del mundo: x hacia abajo-derecha, y hacia abajo-izquierda, z hacia arriba (en píxeles).
 
-import { WALL_H, proj, f1, pt, poly, shade, box, faceX, faceY, floorM, cyl, hashFrac, skyColors, COMMON_DEFS } from './geom.js';
+import { WALL_H, BASE_WALL_H, setWallH, proj, f1, pt, poly, shade, box, faceX, faceY, floorM, cyl, hashFrac, skyColors, COMMON_DEFS } from './geom.js';
 import { wallScene, floorScene, onWalls } from './scenes.js';
 import { vista, viewOf, windowLight, VIEWS, VIEW_TYPES, viewLabel } from './ambience.js';
 export { VIEWS, VIEW_TYPES, viewOf, viewLabel };
@@ -9,8 +9,9 @@ export { WALL_H, proj, shade };
 const SHELF_H = 128;
 export const SHELF_ROWS = 4;
 export const SHELF_PER_ROW = 10;
-// Dos estanterías una encima de otra: cada una mide la mitad de la pared y lleva 3 baldas
-const STACK_H = 84, STACK_ROWS = 3;
+// Con estanterías una encima de otra la sala se hace más alta para que quepan las dos enteras
+const TALL_WALL_H = SHELF_H * 2 + 16;
+export const wallHFor = (room) => (room.items.some((i) => i.on) ? TALL_WALL_H : BASE_WALL_H);
 // Estantería que tiene otra encima (la de arriba guarda en «on» el id de la de abajo)
 export const toppedBy = (room, it) => room.items.find((i) => i.on === it.id);
 export const baseOf = (room, it) => (it.on && room.items.find((i) => i.id === it.on)) || it;
@@ -234,9 +235,8 @@ function shelfFace(W, H, c, books, plants = 0, { rows = SHELF_ROWS, covered = fa
 
 function drawShelf(it, books, topped = false) {
   const c = it.color || '#8a5a3b';
-  const stacked = topped || !!it.on;
-  const H = stacked ? STACK_H : SHELF_H, z0 = it.on ? STACK_H : 0;
-  const opt = { rows: stacked ? STACK_ROWS : SHELF_ROWS, covered: topped };
+  const H = SHELF_H, z0 = it.on ? SHELF_H : 0;
+  const opt = { covered: topped };
   if (!(it.rot % 2)) {
     const x0 = it.x + 0.05, y0 = it.y + 0.08, w = 1.9, d = 0.42;
     return box(x0, y0, z0, w, d, H, c) + `<g transform="${faceY(y0 + d, x0, z0 + H)}">${shelfFace(w * 32, H, c, books, it.plants, opt)}</g>`;
@@ -485,9 +485,11 @@ function drawWallItem(it) {
 const WALL_ITEM_Z = { window: 140, painting: 120, clock: 135, lights: 160, wallshelf: 105, wreath: 130, leafwreath: 130, stockings: 75, xmaslights: 162, hearts: 160, flowergarland: 160, bunting: 162, bats: 155,
   balcony: 150, antlers: 135, banner: 150, tapestry: 152, torch: 125, shield: 135, archwindow: 160, mirror: 132, candelabra: 120, vines: 168, fireflies: 150, stars: 166, paperlanterns: 166 };
 
+// Guirnaldas y colgantes van pegados al techo aunque la pared sea más alta
+const HANG_TOP = new Set(['lights', 'xmaslights', 'hearts', 'flowergarland', 'bunting', 'bats', 'vines', 'fireflies', 'stars', 'paperlanterns']);
 function wallTransform(it) {
   const c = catalogOf(it.type);
-  const z = WALL_ITEM_Z[it.type] || 120;
+  const z = (WALL_ITEM_Z[it.type] || 120) + (HANG_TOP.has(it.type) ? WALL_H - BASE_WALL_H : 0);
   return it.wall === 'a' ? faceX(0.02, it.p + c.span, z) : faceY(0.02, it.p, z);
 }
 
@@ -705,6 +707,7 @@ export function itemPreview(type, color) {
 // ---------- Escena completa ----------
 export function renderRoom(room, booksByShelf, { edit = false, selectedId = null, night = false, labels = true, uid = '' } = {}) {
   const N = room.size;
+  setWallH(wallHFor(room));
   let s = `<defs>
     <radialGradient id="glow"><stop offset="0" stop-color="#ffd27a" stop-opacity=".32"/><stop offset=".5" stop-color="#ffb84d" stop-opacity=".08"/><stop offset="1" stop-color="#ffb84d" stop-opacity="0"/></radialGradient>
     <radialGradient id="fireglow"><stop offset="0" stop-color="#ff9a3c" stop-opacity=".3"/><stop offset="1" stop-color="#ff7a2c" stop-opacity="0"/></radialGradient>
@@ -787,7 +790,7 @@ export function renderRoom(room, booksByShelf, { edit = false, selectedId = null
   if (labels && !edit) {
     for (const it of items.filter((i) => i.type === 'shelf' && i.name)) {
       const fp = footprint(it);
-      const z = it.on ? STACK_H * 2 + 18 : topped.has(it.id) ? STACK_H - 4 : SHELF_H + 18;
+      const z = it.on ? SHELF_H * 2 + 18 : topped.has(it.id) ? SHELF_H - 4 : SHELF_H + 18;
       const [x, y] = proj(it.x + fp.w / 2, it.y + fp.d / 2, z);
       const name = it.name.length > 18 ? it.name.slice(0, 17) + '…' : it.name;
       const w = name.length * 5.6 + 16;
@@ -799,7 +802,8 @@ export function renderRoom(room, booksByShelf, { edit = false, selectedId = null
 
 function escapeXml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
-export function roomViewBox(N) {
+export function roomViewBox(N, room) {
+  if (room) setWallH(wallHFor(room));
   return { x: -N * 32 - 24, y: -WALL_H - 40, w: N * 64 + 48, h: N * 32 + WALL_H + 70 };
 }
 
