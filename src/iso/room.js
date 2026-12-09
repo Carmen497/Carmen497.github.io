@@ -523,7 +523,7 @@ export const WALL_OPTIONS = ['#e9d8c0', '#d6c2a8', '#c9d6c3', '#c8d4e0', '#e8c9c
 
 const shellCache = new Map();
 function drawRoomShell(room, edit, uid = '', night = false) {
-  const key = [room.size, room.wall, room.wallStyle, room.floor, edit, uid, night, new Date().getHours()].join('|');
+  const key = [room.size, room.wall, room.wallStyle, room.floor, edit, uid, night, new Date().getHours(), WALL_H].join('|');
   if (shellCache.has(key)) return shellCache.get(key);
   if (shellCache.size > 30) shellCache.clear();
   const out = buildShell(room, edit, uid, night);
