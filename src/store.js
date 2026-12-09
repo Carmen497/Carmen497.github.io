@@ -54,6 +54,7 @@ export const DEFAULT_APP = {
 export function defaultRoom() {
   return {
     size: 8,
+    theme: 'acogedora',
     wall: '#e9d8c0',
     floor: 'wood',
     items: [

@@ -1,7 +1,7 @@
 // Añadir libros: EPUB directamente, PDF convertido a EPUB.
 import { readEpubMeta } from './epubmeta.js';
 import { repairEpub, REPAIR_VERSION } from './epubfix.js';
-import { putBook, putFile, getBooks, takeInbox } from './db.js';
+import { putBook, putFile, getBook, getBooks, claimInbox, deleteInbox } from './db.js';
 import { pickShelf, colorFromImage, hashColor, shrinkImage, allTags, tagKey } from './store.js';
 import { h, sheet, toast } from './ui.js';
 
@@ -26,10 +26,31 @@ async function guessTags(subjects) {
   return out;
 }
 
-export async function importFiles(files) {
-  files = [...files].filter((f) => isPdf(f) || isEpub(f) || /octet-stream/.test(f.type));
-  if (!files.length) { toast('Solo se pueden añadir archivos EPUB o PDF'); return []; }
+// Todos los caminos para añadir libros (botón +, Compartir, Abrir con, arrastrar) pasan por una sola
+// cola con una sola ventana de progreso: si llegan más archivos mientras se convierte uno, se suman a la
+// misma ventana en vez de abrir otra.
+const queue = [];
+let running = null, doneCount = 0, totalCount = 0;
 
+export function importFiles(files) {
+  const ok = (f) => isPdf(f) || isEpub(f) || /octet-stream/.test(f.type);
+  for (const f of files) if (!ok(f) && f.inboxId) deleteInbox(f.inboxId).catch(() => {});
+  files = [...files].filter(ok);
+  if (!files.length) { toast('Solo se pueden añadir archivos EPUB o PDF'); return running || Promise.resolve([]); }
+  for (const f of files) {
+    // El mismo archivo dos veces seguidas (doble toque, o compartido dos veces) solo se añade una
+    if (queue.some((x) => x.name === f.name && x.size === f.size)) {
+      if (f.inboxId) deleteInbox(f.inboxId).catch(() => {});
+      continue;
+    }
+    queue.push(f);
+    totalCount++;
+  }
+  if (!running) running = runQueue().finally(() => { running = null; doneCount = 0; totalCount = 0; });
+  return running;
+}
+
+async function runQueue() {
   const status = h('p', { class: 'muted' }, 'Preparando…');
   const bar = h('div', { class: 'progress' }, h('div', { class: 'progress-fill' }));
   const s = sheet(h('div', { class: 'dialog' }, status, bar), { title: 'Añadiendo libros' });
@@ -37,9 +58,10 @@ export async function importFiles(files) {
 
   const added = [];
   const existing = await getBooks();
-  for (let i = 0; i < files.length; i++) {
-    let file = files[i];
-    const prefix = files.length > 1 ? `(${i + 1}/${files.length}) ` : '';
+  while (queue.length) {
+    let file = queue[0];
+    const original = file;
+    const prefix = totalCount > 1 ? `(${doneCount + 1}/${totalCount}) ` : '';
     try {
       let source = 'epub';
       if (isPdf(file) || (!isEpub(file) && await looksLikePdf(file))) {
@@ -94,15 +116,49 @@ export async function importFiles(files) {
       added.push(book);
     } catch (e) {
       console.error(e);
-      toast(`No se pudo añadir «${files[i].name}»: ${e.message}`, 5000);
+      toast(`No se pudo añadir «${original.name}»: ${e.message}`, 5000);
+    } finally {
+      queue.shift();
+      doneCount++;
+      if (original.inboxId) {
+        await deleteInbox(original.inboxId).catch(() => {});
+        forgetClaim(original.inboxId);
+      }
     }
   }
   s.close();
   if (added.length) {
     toast(added.length === 1 ? `«${added[0].title}» añadido a tu biblioteca` : `${added.length} libros añadidos`);
     window.dispatchEvent(new CustomEvent('library-changed'));
+    fillSynopses(added);
   }
   return added;
+}
+
+// Los libros que llegan sin sinopsis (casi todos los PDF) la buscan solos en internet, sin esperar
+async function fillSynopses(books) {
+  const { bestSynopsis } = await import('./online.js');
+  let n = 0;
+  for (const b of books) {
+    if (b.description || !navigator.onLine) continue;
+    try {
+      const r = await bestSynopsis(b);
+      const cur = await getBook(b.id);
+      if (!cur || cur.description) continue;
+      cur.synopsisTried = Date.now(); // si no se encuentra, no se vuelve a buscar sola cada vez
+      if (r) { cur.description = r.description; cur.descriptionSource = r.source; n++; }
+      await putBook(cur);
+    } catch (e) { console.warn('sinopsis', e); }
+  }
+  if (n) {
+    toast(n === 1 ? 'Sinopsis encontrada en internet' : `${n} sinopsis encontradas en internet`);
+  }
+}
+
+// Libros que ya estaban en la biblioteca sin sinopsis: se buscan una vez, poco a poco
+export async function fillMissingSynopses() {
+  const books = (await getBooks()).filter((b) => !b.description && !b.synopsisTried);
+  if (books.length) await fillSynopses(books.slice(0, 30));
 }
 
 async function looksLikePdf(file) {
@@ -118,11 +174,27 @@ export function pickFiles() {
 }
 
 // Archivos que llegan desde "Compartir" (Telegram, etc.) o "Abrir con"
+// Los que reservó esta pestaña (si se recarga a mitad, los vuelve a coger)
+const CLAIMS = 'inboxReservados';
+const myClaims = () => { try { return JSON.parse(sessionStorage.getItem(CLAIMS) || '[]'); } catch { return []; } };
+const saveClaims = (ids) => { try { sessionStorage.setItem(CLAIMS, JSON.stringify(ids)); } catch {} };
+const forgetClaim = (id) => saveClaims(myClaims().filter((x) => x !== id));
+
+let inboxBusy = false;
 export async function processInbox() {
-  const items = await takeInbox();
+  if (inboxBusy) return;
+  inboxBusy = true;
+  let items;
+  try { items = await claimInbox(myClaims()); } finally { inboxBusy = false; }
+  items = items.filter((it) => !queue.some((f) => f.inboxId === it.id));
   if (!items.length) return;
-  const files = items.map((it) => new File([it.blob], it.name, { type: it.type }));
+  saveClaims([...new Set([...myClaims(), ...items.map((it) => it.id)])]);
+  const files = items.map((it) => Object.assign(new File([it.blob], it.name, { type: it.type }), { inboxId: it.id }));
   return importFiles(files);
+}
+
+export function setupInboxWatch() {
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') processInbox().catch(() => {}); });
 }
 
 export function setupLaunchQueue() {

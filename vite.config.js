@@ -27,6 +27,8 @@ export default defineConfig({
         start_url: './',
         scope: './',
         display: 'standalone',
+        // Abrir un libro con la app (Compartir, Abrir con) usa la ventana que ya está abierta, no otra
+        launch_handler: { client_mode: ['navigate-existing', 'auto'] },
         orientation: 'any',
         background_color: '#2b1d17',
         theme_color: '#3a281f',

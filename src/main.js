@@ -1,7 +1,7 @@
 import './styles.css';
 import { h, icon, closeTopSheet, toast } from './ui.js';
 import { getAppSettings, migrateGenresToTags } from './store.js';
-import { processInbox, setupLaunchQueue, setupDropZone } from './importer.js';
+import { processInbox, setupLaunchQueue, setupDropZone, setupInboxWatch, fillMissingSynopses } from './importer.js';
 import { backupToDrive, driveTokenValid, needsBackup } from './backup.js';
 import { goTab, openReader } from './nav.js';
 
@@ -140,6 +140,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   try { await migrateGenresToTags(); } catch (e) { console.warn('géneros a #', e); }
   setupLaunchQueue();
   setupDropZone();
+  setupInboxWatch();
   const params = new URLSearchParams(location.search);
   // El APK abre la web con ?apk=1: allí Android ya oculta las barras, sin el aviso del navegador
   if (params.has('apk')) { try { localStorage.setItem('enApk', '1'); } catch {} }
@@ -147,4 +148,5 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   await route();
   await processInbox();
   navigator.storage?.persist?.();
+  setTimeout(() => fillMissingSynopses().catch(() => {}), 4000);
 })();

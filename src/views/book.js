@@ -3,7 +3,7 @@ import { openReader } from '../nav.js';
 import { h, icon, btn, sheet, stars, toast, confirmDialog, promptDialog, closeAllSheets, fmtDuration, escapeHtml } from '../ui.js';
 import { getBook, putBook, deleteBook, getBooks, getFile } from '../db.js';
 import { allTags, addTag, tagKey, getRoom, coverUrl, colorFromImage, shrinkImage } from '../store.js';
-import { searchOnline, fetchImage } from '../online.js';
+import { searchOnline, fetchImage, googleUrl } from '../online.js';
 
 const STATUS = [['pendiente', 'Pendiente'], ['leyendo', 'Leyendo'], ['leido', 'Leído'], ['abandonado', 'Abandonado']];
 
@@ -154,7 +154,13 @@ export async function openBook(id, { onChange } = {}) {
     const ls = sheet(box, { title: 'Resultados en internet', tall: true });
     const results = await searchOnline(book);
     box.innerHTML = '';
-    if (!results.length) { box.append(h('p', {}, 'No se encontró nada. ¿Hay conexión a internet? Prueba a corregir el título o el autor.')); return; }
+    // Para lo que no esté en ninguna de esas webs: Google, y se pega la sinopsis a mano
+    const google = h('a', { class: 'pill small', href: googleUrl(book), target: '_blank', rel: 'noopener' }, icon('globe', 16), 'Buscar en Google');
+    if (!results.length) {
+      box.append(h('p', {}, 'No se encontró en Apple Books, Google Books, Wikipedia ni Open Library. ¿Hay conexión a internet? Prueba a corregir el título o el autor, o búscala en Google y pégala en la sinopsis.'), google);
+      return;
+    }
+    box.append(h('div', { class: 'row between' }, h('span', { class: 'muted small' }, '¿No es ninguna?'), google));
     for (const r of results) {
       box.append(h('div', { class: 'result-card' },
         r.cover ? h('img', { src: r.cover, alt: '', loading: 'lazy' }) : null,

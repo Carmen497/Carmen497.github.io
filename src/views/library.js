@@ -1,5 +1,5 @@
 // Biblioteca: sala isométrica (con modo decorar) y vista de lista.
-import { h, icon, iconBtn, btn, toast, sheet, promptDialog, confirmDialog, escapeHtml } from '../ui.js';
+import { h, icon, iconBtn, btn, toast, sheet, promptDialog, confirmDialog, choiceDialog, escapeHtml } from '../ui.js';
 import { getBooks, putBook } from '../db.js';
 import {
   getRoom, saveRoom, allTags, hasTag, tagKey, isStarted, getAppSettings, saveAppSettings, sortBooksForShelf, coverUrl, booksForShelves, LIST_GROUPS, LIST_SORTS,
@@ -8,7 +8,7 @@ import {
   renderRoom, roomViewBox, screenToFloor, screenToWall, CATALOG, catalogOf, canPlace, canPlaceWall,
   footprint, itemPreview, FLOOR_OPTIONS, WALL_OPTIONS, WALL_STYLES, SEASONS, GROUPS, activeSeasons, VIEWS, VIEW_TYPES, viewOf, viewLabel,
 } from '../iso/room.js';
-import { THEMES, themeById, applyTheme, restorePrevDecor, themeSampleRoom } from '../iso/themes.js';
+import { THEMES, themeById, applyTheme, restorePrevDecor, themeSampleRoom, addToAllRooms, removeFromAllRooms, otherRooms } from '../iso/themes.js';
 import { pickFiles } from '../importer.js';
 import { openShelf } from './shelf.js';
 import { openBook } from './book.js';
@@ -420,6 +420,12 @@ async function roomView(container, nav) {
       if (!c.wall && c.w !== c.d) actions.append(h('button', { class: 'pill', onclick: () => rotate(sel) }, icon('rotate', 18), 'Girar'));
       if (c.wall) actions.append(h('button', { class: 'pill', onclick: () => moveWall(sel) }, icon('move', 18), 'Otra pared'));
       if (sel.type === 'shelf') actions.append(h('button', { class: 'pill', onclick: () => renameShelf(sel) }, icon('edit', 18), 'Nombre'));
+      if (sel.type === 'shelf') {
+        // Plantas en la estantería, de 0 a 5: cada toque añade una (y después de 5 vuelve a 0)
+        const n = sel.plants || 0;
+        actions.append(h('button', { class: 'pill', onclick: () => { sel.plants = (n + 1) % 6; saveRoom(room); draw(); renderEditBar(); } },
+          '🪴 ', n ? `Plantas: ${n}` : 'Añadir plantas'));
+      }
       if (VIEW_TYPES.includes(sel.type)) actions.append(h('button', { class: 'pill', onclick: () => {
         const i = VIEWS.findIndex((v) => v[0] === viewOf(sel));
         sel.view = VIEWS[(i + 1) % VIEWS.length][0]; draw(); saveRoom(room); renderEditBar();
@@ -429,6 +435,14 @@ async function roomView(container, nav) {
         input.addEventListener('input', () => { sel.color = input.value; draw(); });
         input.addEventListener('change', () => saveRoom(room));
         actions.append(h('label', { class: 'pill' }, input, 'Color'));
+      }
+      if (sel.type !== 'shelf') {
+        actions.append(sel.shared
+          ? h('span', { class: 'pill muted' }, icon('check', 18), 'En todas las salas')
+          : h('button', { class: 'pill', onclick: async () => {
+            addToAllRooms(room, sel); await saveRoom(room); renderEditBar();
+            toast(`«${c.label}» puesto en todas las salas`);
+          } }, icon('room', 18), 'Poner en todas las salas'));
       }
       actions.append(h('button', { class: 'pill danger', onclick: () => remove(sel) }, icon('trash', 18), 'Quitar'));
       editBar.append(
@@ -495,6 +509,24 @@ async function roomView(container, nav) {
       if (n && !(await confirmDialog(`Esta estantería tiene ${n} libro(s). Se moverán a «${others[0].name}».`, { ok: 'Quitar', danger: true }))) return;
       for (const b of books.filter((b) => b.shelfId === it.id)) { b.shelfId = others[0].id; await putBook(b); }
     }
+    // Adornos: quitarlo solo de esta sala o de todas
+    if (it.type !== 'shelf' && (it.shared || otherRooms(room) || room.common?.length)) {
+      const label = catalogOf(it.type).label;
+      const where = await choiceDialog(it.shared
+        ? `«${label}» está en todas las salas. ¿De dónde lo quitas?`
+        : `¿Quitar «${label}» solo de esta sala, o quitar los «${label}» de todas las salas?`, [
+        { value: 'one', label: 'Solo de esta sala', kind: 'primary' },
+        { value: 'all', label: 'De todas las salas', kind: 'danger' },
+      ]);
+      if (!where) return;
+      if (where === 'all') {
+        removeFromAllRooms(room, it);
+        selectedId = null;
+        await saveRoom(room);
+        draw(); renderEditBar();
+        return;
+      }
+    }
     room.items = room.items.filter((i) => i.id !== it.id);
     selectedId = null;
     await saveRoom(room);
@@ -541,7 +573,7 @@ async function roomView(container, nav) {
   // Salas ya decoradas: cambian paredes, suelo y adornos; las estanterías y los libros no se tocan
   function themesSheet() {
     const body = h('div', { class: 'stack' });
-    body.append(h('p', { class: 'muted small' }, 'Elige una sala ya decorada. Tus estanterías y tus libros se quedan como están, y después puedes añadir, mover o quitar lo que quieras.'));
+    body.append(h('p', { class: 'muted small' }, 'Elige una sala. Cada sala guarda su decoración: si la cambias y te vas a otra, al volver está como la dejaste. Tus estanterías y tus libros son los mismos en todas, y las ventanas, balcones y chimeneas van siempre en el mismo sitio.'));
     if (room.prevDecor) {
       const prev = themeById(room.prevDecor.theme);
       body.append(h('button', { class: 'pill', onclick: async () => {
@@ -556,19 +588,26 @@ async function roomView(container, nav) {
       const vb = roomViewBox(8);
       pv.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
       pv.innerHTML = renderRoom(sample, SAMPLE_BOOKS, { labels: false, uid: 'th-' + t.id + '-' });
-      const on = room.theme === t.id;
+      const on = room.theme === t.id, mine = !on && room.decors?.[t.id];
       grid.append(h('button', { class: `theme-card ${on ? 'on' : ''}`, onclick: () => pick(t) }, pv,
-        h('strong', {}, t.label), h('span', { class: 'muted small' }, on ? 'Es la que tienes ahora' : t.desc)));
+        h('strong', {}, t.label), h('span', { class: 'muted small' }, on ? 'Es la que tienes ahora' : mine ? 'Con tu decoración guardada' : t.desc)));
     }
     body.append(grid);
     const s = sheet(body, { title: 'Salas decoradas', tall: true });
     async function pick(t) {
-      const decor = room.items.filter((i) => i.type !== 'shelf').length;
-      if (decor && !(await confirmDialog(`¿Decorar la sala como «${t.label}»? Se cambian las paredes, el suelo y los adornos que tienes ahora. Tus estanterías y tus libros se quedan igual, y podrás volver a la decoración actual desde aquí.`, { ok: 'Usar esta sala' }))) return;
-      applyTheme(room, t);
+      if (room.theme === t.id) {
+        // La que ya tienes: se puede dejar como venía de serie
+        if (!(await confirmDialog(`¿Dejar «${t.label}» como venía de serie? Se quitan los cambios que le hiciste a esta sala (tus estanterías y libros no se tocan).`, { ok: 'Dejarla de serie', danger: true }))) return;
+        applyTheme(room, t, { fresh: true });
+        await saveRoom(room);
+        s.close(); draw(); renderEditBar();
+        toast(`«${t.label}» como venía de serie`);
+        return;
+      }
+      const saved = applyTheme(room, t);
       await saveRoom(room);
       s.close(); draw(); renderEditBar();
-      toast(`Sala «${t.label}» lista`);
+      toast(saved ? `«${t.label}», como la dejaste` : `Sala «${t.label}» lista`);
     }
   }
 

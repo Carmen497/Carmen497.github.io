@@ -60,12 +60,24 @@ export async function kvSet(key, value, dirty = true) {
 
 // ---- Bandeja de archivos compartidos ----
 export async function putInbox(item) { await (await db()).put('inbox', item); }
-export async function takeInbox() {
-  const d = await db();
-  const items = await d.getAll('inbox');
-  await d.clear('inbox');
-  return items;
+// Los archivos compartidos se quedan guardados hasta que se añaden de verdad: si la app se recarga a
+// mitad (por ejemplo, al compartir otro mientras se convierte el primero), no se pierden.
+// Cada ventana «reserva» los suyos de una vez, así dos ventanas nunca añaden el mismo.
+export async function claimInbox(mine = []) {
+  const tx = (await db()).transaction('inbox', 'readwrite');
+  const now = Date.now();
+  const out = [];
+  for (const it of await tx.store.getAll()) {
+    const free = !it.claimedAt || mine.includes(it.id) || now - it.claimedAt > 30 * 60 * 1000;
+    if (!free) continue;
+    it.claimedAt = now;
+    await tx.store.put(it);
+    out.push(it);
+  }
+  await tx.done;
+  return out;
 }
+export async function deleteInbox(id) { await (await db()).delete('inbox', id); }
 
 // ---- Cambios pendientes de copia ----
 const listeners = new Set();

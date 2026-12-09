@@ -23,7 +23,7 @@ export const THEMES = [
   {
     id: 'castillo', label: 'Castillo medieval', desc: 'Almenas, piedra, armaduras y un trono',
     wall: '#a39a8d', wallStyle: 'stone', floor: 'flagstone',
-    items: [a('balcony', 5), b('tapestry', 6, { color: '#6a2c3a' }), a('torch', 2), a('torch', 7), b('torch', 0), b('shield', 3, { color: '#2e4a7a' }),
+    items: [b('balcony', 6), a('tapestry', 5, { color: '#6a2c3a' }), a('torch', 2), a('torch', 7), b('torch', 0), b('shield', 3, { color: '#2e4a7a' }),
       a('banner', 0, { color: '#8c2b3a' }), f('armor', 6, 0), f('armor', 0, 2),
       f('rug', 2, 3, { color: '#8c2b3a' }), f('throne', 3, 2, { color: '#8c2b3a' }), f('chest', 1, 6, { color: '#5a3a24' }), f('candles', 5, 2), f('candles', 6, 5)],
   },
@@ -114,20 +114,85 @@ function placeAll(room, list, prefix, scale = true) {
 
 const decorOf = (room) => ({
   theme: room.theme || '', wall: room.wall, wallStyle: room.wallStyle || 'plain', floor: room.floor,
-  items: room.items.filter((i) => i.type !== 'shelf'),
+  items: room.items.filter((i) => i.type !== 'shelf').map((i) => ({ ...i })),
 });
 
-export function applyTheme(room, theme) {
-  room.prevDecor = decorOf(room);
-  room.theme = theme.id; room.wall = theme.wall; room.wallStyle = theme.wallStyle; room.floor = theme.floor;
-  room.items = room.items.filter((i) => i.type === 'shelf');
-  placeAll(room, theme.items, Date.now().toString(36));
+// Ventanas, balcones y chimeneas van siempre en el mismo sitio en todas las salas: donde los tengas
+// puestos (si los mueves, las demás salas los ponen ahí también)
+const FIXTURE = { window: 'hueco', archwindow: 'hueco', balcony: 'hueco', fireplace: 'chimenea' };
+function rememberFixtures(room) {
+  room.fixtures ||= {};
+  for (const it of room.items) {
+    const k = FIXTURE[it.type];
+    if (k) room.fixtures[k] = catalogOf(it.type).wall ? { wall: it.wall, p: it.p } : { x: it.x, y: it.y, rot: it.rot || 0 };
+  }
 }
+function alignFixtures(room, list) {
+  const used = new Set();
+  return list.map((it) => {
+    const k = FIXTURE[it.type], pos = k && room.fixtures?.[k];
+    if (!pos || used.has(k)) return it;
+    used.add(k);
+    return { ...it, ...pos };
+  });
+}
+
+// Cada sala guarda su decoración: al volver a ella está como la dejaste
+function saveCurrentDecor(room) {
+  rememberFixtures(room);
+  // La sala de siempre (sin tema elegido) es el «Rincón acogedor»
+  room.theme ||= 'acogedora';
+  room.decors ||= {};
+  room.decors[room.theme] = decorOf(room);
+}
+
+export function applyTheme(room, theme, { fresh = false } = {}) {
+  room.prevDecor = decorOf(room);
+  saveCurrentDecor(room);
+  const saved = !fresh && room.decors?.[theme.id];
+  room.items = room.items.filter((i) => i.type === 'shelf');
+  const stamp = Date.now().toString(36);
+  if (saved) {
+    room.theme = theme.id; room.wall = saved.wall; room.wallStyle = saved.wallStyle; room.floor = saved.floor;
+    placeAll(room, alignFixtures(room, saved.items), stamp, false);
+  } else {
+    room.theme = theme.id; room.wall = theme.wall; room.wallStyle = theme.wallStyle; room.floor = theme.floor;
+    const hidden = room.hiddenTypes || {};
+    placeAll(room, alignFixtures(room, theme.items.filter((i) => !hidden[i.type])), stamp);
+    // Lo que pusiste «en todas las salas»
+    placeAll(room, (room.common || []).map((i) => ({ ...i, id: undefined })), 'c' + stamp, false);
+  }
+  return !!saved;
+}
+
+// Poner un objeto también en las demás salas (las ya decoradas y las que estrenes)
+export function addToAllRooms(room, it) {
+  it.shared ||= 'sh' + Date.now().toString(36);
+  const copy = (src) => { const c = { ...src }; delete c.id; return c; };
+  room.common = (room.common || []).filter((c) => c.shared !== it.shared).concat(copy(it));
+  for (const [id, d] of Object.entries(room.decors || {})) {
+    if (id === room.theme || d.items.some((x) => x.shared === it.shared)) continue;
+    d.items.push({ ...copy(it), id: `${it.type}-${it.shared}-${id}` });
+  }
+}
+
+// Quitar de todas las salas: si lo pusiste tú en todas, esa copia; si viene de las salas, ese tipo de objeto
+export function removeFromAllRooms(room, it) {
+  const same = it.shared ? (x) => x.shared === it.shared : (x) => x.type === it.type;
+  room.items = room.items.filter((x) => x.type === 'shelf' || !same(x));
+  room.common = (room.common || []).filter((x) => !same(x));
+  for (const d of Object.values(room.decors || {})) d.items = d.items.filter((x) => !same(x));
+  if (!it.shared) (room.hiddenTypes ||= {})[it.type] = true;
+}
+
+// Cuántas salas más tienen su decoración guardada
+export const otherRooms = (room) => Object.keys(room.decors || {}).filter((id) => id !== room.theme).length;
 
 // Vuelve a la decoración de antes de elegir el último tema (y guarda la actual por si quieres volver)
 export function restorePrevDecor(room) {
   const p = room.prevDecor;
   if (!p) return false;
+  saveCurrentDecor(room);
   const cur = decorOf(room);
   room.theme = p.theme; room.wall = p.wall; room.wallStyle = p.wallStyle; room.floor = p.floor;
   room.items = room.items.filter((i) => i.type === 'shelf');

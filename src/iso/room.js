@@ -135,17 +135,69 @@ export function canPlaceWall(room, it, wall, p) {
 }
 
 // ---------- Objetos ----------
-function shelfFace(W, H, c, books) {
+// Plantas en macetas para las estanterías: frondosa, alargada (sansevieria) y colgante (hiedra)
+function potPlant(x, baseY, kind, s = 1) {
+  const pot = `<path d="M${f1(x - 3.6 * s)} ${f1(baseY - 6 * s)} h${f1(7.2 * s)} l${f1(-1.1 * s)} ${f1(6 * s)} h${f1(-5 * s)}z" fill="#b8693f"/>`
+    + `<rect x="${f1(x - 4.2 * s)}" y="${f1(baseY - 7.4 * s)}" width="${f1(8.4 * s)}" height="${f1(1.8 * s)}" rx=".6" fill="#cf7d52"/>`;
+  const top = baseY - 7.4 * s;
+  let g = '';
+  if (kind === 'tall') {
+    for (const [dx, hgt, a] of [[-2, 13, -12], [0, 16, 0], [2, 12, 14], [-0.8, 10, -26], [1, 11, 24]]) {
+      g += `<path d="M${f1(x + dx * s)} ${f1(top)} q${f1(-1.4 * s)} ${f1(-hgt * 0.5 * s)} 0 ${f1(-hgt * s)} q${f1(1.4 * s)} ${f1(hgt * 0.5 * s)} 0 ${f1(hgt * s)}z" fill="#4e8a4a" transform="rotate(${a} ${f1(x + dx * s)} ${f1(top)})"/>`;
+    }
+  } else if (kind === 'ivy') {
+    g += `<ellipse cx="${f1(x)}" cy="${f1(top - 2 * s)}" rx="${f1(5 * s)}" ry="${f1(3 * s)}" fill="#5e9b52"/>`;
+  } else {
+    for (const [dx, dy, r, col] of [[-3, -3, 3.4, '#4f8f4a'], [3, -3.4, 3.4, '#5b9d50'], [0, -6.5, 3.8, '#6aac5c'], [-1.5, -1, 3, '#467f43'], [2, -1.2, 3, '#55944c']]) {
+      g += `<circle cx="${f1(x + dx * s)}" cy="${f1(top + dy * s)}" r="${f1(r * s)}" fill="${col}"/>`;
+    }
+  }
+  return g + pot;
+}
+// Hiedra que cuelga por delante de la estantería desde la maceta de arriba
+function ivyTrail(x, y0, len) {
+  let s = `<path d="M${f1(x)} ${f1(y0)} c-3 ${f1(len * 0.3)} 3 ${f1(len * 0.6)} -1 ${f1(len)}" stroke="#3f7a3c" stroke-width="1" fill="none"/>`;
+  for (let i = 1; i <= Math.floor(len / 6); i++) {
+    const yy = y0 + i * 6, xx = x + Math.sin(i * 1.7) * 2;
+    s += `<ellipse cx="${f1(xx + (i % 2 ? 1.8 : -1.8))}" cy="${f1(yy)}" rx="2.4" ry="1.5" fill="${i % 2 ? '#5e9b52' : '#4b8a45'}" transform="rotate(${i % 2 ? 30 : -30} ${f1(xx)} ${f1(yy)})"/>`;
+  }
+  return s;
+}
+// Dónde va cada planta según cuántas tenga la estantería (hasta 5)
+const SHELF_PLANTS = [
+  { at: 'top', side: 'left', kind: 'bush' },
+  { at: 1, side: 'right', kind: 'bush' },
+  { at: 'top', side: 'right', kind: 'ivy' },
+  { at: 3, side: 'left', kind: 'tall' },
+  { at: 0, side: 'right', kind: 'tall' },
+];
+
+function shelfFace(W, H, c, books, plants = 0) {
   const pad = 4, top = 6, bottom = 6;
   const rowH = (H - top - bottom) / SHELF_ROWS;
   let s = `<rect x="0" y="0" width="${f1(W)}" height="${H}" fill="${shade(c, 0.98)}"/>`;
   s += `<rect x="${pad}" y="${top}" width="${f1(W - pad * 2)}" height="${H - top - bottom}" fill="${shade(c, 0.42)}"/>`;
   const sw = (W - pad * 2 - 2) / SHELF_PER_ROW;
+  const spots = SHELF_PLANTS.slice(0, Math.max(0, Math.min(5, plants | 0)));
+  let after = '', used = 0;
+  for (const sp of spots.filter((x) => x.at === 'top')) {
+    const px = sp.side === 'left' ? 10 : W - 10;
+    after += potPlant(px, 0.5, sp.kind, 1.25);
+    if (sp.kind === 'ivy') after += ivyTrail(px + 2, 1, Math.min(H * 0.55, 60));
+  }
   for (let r = 0; r < SHELF_ROWS; r++) {
     const rowTop = top + r * rowH;
     const baseY = rowTop + rowH - 3;
-    const row = books.slice(r * SHELF_PER_ROW, (r + 1) * SHELF_PER_ROW);
-    let x = pad + 1;
+    // Una planta en la balda ocupa el sitio de tres libros
+    const here = spots.find((x) => x.at === r);
+    const cap = SHELF_PER_ROW - (here ? 3 : 0);
+    const row = books.slice(used, used + cap);
+    used += cap;
+    let x = pad + 1 + (here?.side === 'left' ? sw * 3 : 0);
+    if (here) {
+      const px = here.side === 'left' ? pad + 1 + sw * 1.5 : W - pad - 1 - sw * 1.5;
+      s += potPlant(px, baseY, here.kind, here.kind === 'tall' ? 1.05 : 1.3);
+    }
     row.forEach((b, i) => {
       const fr = hashFrac(b.id);
       const bh = (rowH - 6) * (0.72 + 0.26 * fr);
@@ -161,17 +213,17 @@ function shelfFace(W, H, c, books) {
     });
     s += `<rect x="${pad}" y="${f1(baseY)}" width="${f1(W - pad * 2)}" height="3" fill="${shade(c, 1.1)}"/>`;
   }
-  return s;
+  return s + after;
 }
 
 function drawShelf(it, books) {
   const c = it.color || '#8a5a3b';
   if (!(it.rot % 2)) {
     const x0 = it.x + 0.05, y0 = it.y + 0.08, w = 1.9, d = 0.42;
-    return box(x0, y0, 0, w, d, SHELF_H, c) + `<g transform="${faceY(y0 + d, x0, SHELF_H)}">${shelfFace(w * 32, SHELF_H, c, books)}</g>`;
+    return box(x0, y0, 0, w, d, SHELF_H, c) + `<g transform="${faceY(y0 + d, x0, SHELF_H)}">${shelfFace(w * 32, SHELF_H, c, books, it.plants)}</g>`;
   }
   const x0 = it.x + 0.08, y0 = it.y + 0.05, w = 0.42, d = 1.9;
-  return box(x0, y0, 0, w, d, SHELF_H, c) + `<g transform="${faceX(x0 + w, y0 + d, SHELF_H)}">${shelfFace(d * 32, SHELF_H, c, books)}</g>`;
+  return box(x0, y0, 0, w, d, SHELF_H, c) + `<g transform="${faceX(x0 + w, y0 + d, SHELF_H)}">${shelfFace(d * 32, SHELF_H, c, books, it.plants)}</g>`;
 }
 
 function drawSeat(it, len) {

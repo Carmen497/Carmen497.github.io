@@ -147,6 +147,18 @@ export function confirmDialog(message, { ok = 'Aceptar', cancel = 'Cancelar', da
   });
 }
 
+// Varias respuestas posibles: devuelve el valor del botón elegido (o null si se cierra)
+export function choiceDialog(message, options) {
+  return new Promise((resolve) => {
+    const s = sheet(h('div', { class: 'dialog' },
+      h('p', {}, message),
+      h('div', { class: 'stack small-gap' },
+        ...options.map((o) => btn(o.label, () => { resolve(o.value); s.close(); }, o.kind || 'ghost')),
+        btn('Cancelar', () => { resolve(null); s.close(); }, 'ghost'))),
+    { onClose: () => resolve(null) });
+  });
+}
+
 export function promptDialog(message, value = '', { ok = 'Guardar', placeholder = '' } = {}) {
   return new Promise((resolve) => {
     const input = h('input', { class: 'input', value, placeholder });
