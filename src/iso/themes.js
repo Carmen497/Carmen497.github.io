@@ -10,10 +10,40 @@ const m = (type, slot, extra) => ({ type, on: 'chimenea', slot, x: 0, y: 0, rot:
 
 export const THEMES = [
   {
-    id: 'acogedora', label: 'Rincón acogedor', desc: 'La sala de siempre: sillón, lámpara y té',
-    wall: '#e9d8c0', wallStyle: 'plain', floor: 'wood',
-    items: [b('window', 6), a('painting', 1, { color: '#6d9a8b' }), b('clock', 3), f('rug', 3, 3, { color: '#b65b48' }),
-      f('armchair', 4, 4, { color: '#4f7a6b' }), f('lamp', 6, 4), f('plant', 7, 1), f('table', 3, 5), f('cat', 2, 6, { color: '#e0a15b' })],
+    id: 'acogedora', label: 'Rincón acogedor', desc: 'La sala de siempre, con lucecitas, plantas colgando y luz de tarde',
+    wall: '#ecd9bb', wallStyle: 'cozy', floor: 'wood',
+    items: [b('window', 6), a('painting', 1, { color: '#6d9a8b', art: 'flores' }), b('clock', 3), f('rug', 3, 3, { color: '#b65b48' }),
+      f('armchair', 4, 4, { color: '#4f7a6b' }), f('lamp', 6, 4), f('plant', 7, 1), f('table', 3, 5), f('cat', 2, 6, { color: '#e0a15b' }),
+      f('pouf', 3, 4, { color: '#d9b26a' }), f('jar', 5, 5), f('stack', 2, 4)],
+  },
+  {
+    id: 'hobbit', label: 'Casa hobbit', desc: 'Bajo una colina verde: vigas curvas, hierbas secas, chimenea y luz de tarde',
+    wall: '#e6cfa3', wallStyle: 'hobbit', floor: 'wood',
+    items: [f('fireplace', 0, 5, { rot: 1 }), m('mantelclock', 0), m('plant', 1), a('bigpainting', 5, { art: 'paisaje', color: '#6f9e5c' }),
+      b('window', 6), f('roundrug', 2, 4, { color: '#c9733a' }), f('armchair', 2, 4, { color: '#8c3b2a' }), f('table', 3, 5),
+      f('sofa', 4, 3, { color: '#6f9e5c' }), f('lamp', 1, 3), f('bigplant', 7, 1), f('stack', 5, 5), f('lantern', 6, 6),
+      f('woodpile', 1, 7), f('cat', 3, 6, { color: '#e0a15b' }), f('plant', 7, 4)],
+  },
+  {
+    id: 'nido', label: 'Árbol nido', desc: 'Dentro de un árbol gigante: ramas en flor, farolillos y plantas que brillan',
+    wall: '#6b4a30', wallStyle: 'nest', floor: 'darkwood',
+    items: [b('hanginglantern', 3), a('hanginglantern', 5), b('vines', 5), a('fireflies', 1), f('roundrug', 2, 3, { color: '#7a5a9e' }),
+      f('armchair', 2, 3, { color: '#c25b7a' }), f('pouf', 4, 4, { color: '#4a8fa8' }), f('jar', 3, 4), f('blossomtree', 7, 1),
+      f('blossomtree', 1, 7), f('ladder', 3, 1, { color: '#6b4a33' }), f('stack', 5, 5), f('lantern', 6, 3), f('fern', 6, 6), f('cat', 4, 6, { color: '#e9e4da' })],
+  },
+  {
+    id: 'buhardilla', label: 'Buhardilla', desc: 'Bajo el tejado: tablas de madera, escritorio, estrella colgante y el pueblo al fondo',
+    wall: '#b98a5a', wallStyle: 'attic', floor: 'wood',
+    items: [b('archwindow', 5), b('crystalstar', 3), a('butterflies', 2), a('starchart', 6), f('desk', 2, 2, { color: '#6b4a33' }),
+      f('rug', 3, 4, { color: '#b6532f' }), f('armchair', 5, 4, { color: '#8c2b3a' }), f('telescope', 6, 2), f('globe', 1, 6),
+      f('cat', 4, 5, { color: '#1e1a22' }), f('plant', 7, 1), f('jar', 2, 5), f('hourglass', 6, 6), f('stack', 1, 4), f('bigplant', 0, 1)],
+  },
+  {
+    id: 'encantada', label: 'Biblioteca encantada', desc: 'Bóveda azul con arcos dorados, libros que vuelan y velas flotantes',
+    wall: '#2c4a6b', wallStyle: 'vault', floor: 'nightstone',
+    items: [a('moonbanner', 1, { color: '#1f2f5a' }), b('moonbanner', 6, { color: '#7a2e4a' }), b('starchart', 3), f('moonrug', 3, 3, { color: '#1f2f5a' }),
+      f('armchair', 3, 3, { color: '#2e4a7a' }), f('openbook', 4, 4), f('lantern', 2, 4), f('globe', 6, 1), f('telescope', 6, 5),
+      f('ladder', 2, 1, { color: '#5a3d2b' }), f('candles', 1, 6), f('stack', 5, 6), f('crystalball', 6, 3), f('cat', 4, 6, { color: '#2c2a30' })],
   },
   {
     id: 'taberna', label: 'Taberna medieval', desc: 'Vigas de madera, chimenea, barriles y velas',
@@ -107,12 +137,14 @@ function placeAll(room, list, prefix, scale = true) {
       it.rot = it.rot || 0;
       const x0 = Math.round(src.x * k), y0 = Math.round(src.y * k);
       const rots = c.w !== c.d ? [it.rot, 1 - it.rot] : [it.rot];
+      // La chimenea solo contra una pared y mirando hacia la sala
+      const ok = (x, y, r) => it.type !== 'fireplace' || (r === 0 ? y === 0 : x === 0);
       const opts = [];
       for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) opts.push({ x, y, d: Math.hypot(x - x0, y - y0) });
       opts.sort((p, q) => p.d - q.d);
       let done = false;
       for (const o of opts) {
-        for (const r of rots) if (canPlace(room, it, o.x, o.y, r)) { it.x = o.x; it.y = o.y; it.rot = r; done = true; break; }
+        for (const r of rots) if (ok(o.x, o.y, r) && canPlace(room, it, o.x, o.y, r)) { it.x = o.x; it.y = o.y; it.rot = r; done = true; break; }
         if (done) break;
       }
       if (!done) return;
@@ -220,4 +252,14 @@ export function themeSampleRoom(theme) {
   const room = { size: 8, wall: theme.wall, wallStyle: theme.wallStyle, floor: theme.floor, items: SAMPLE_SHELVES.map((s) => ({ ...s })) };
   placeAll(room, theme.items, theme.id + '-');
   return room;
+}
+
+// El «Rincón acogedor» de antes (pared lisa) pasa a ser el nuevo, con lucecitas, zócalo y plantas colgando
+export function upgradeRoom(room) {
+  if ((room.theme || 'acogedora') === 'acogedora' && (room.wallStyle || 'plain') === 'plain' && !room.cozyDone) {
+    room.wallStyle = 'cozy'; room.cozyDone = true; return true;
+  }
+  const d = room.decors?.acogedora;
+  if (d && (d.wallStyle || 'plain') === 'plain' && !room.cozyDone) { d.wallStyle = 'cozy'; room.cozyDone = true; return true; }
+  return false;
 }

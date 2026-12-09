@@ -6,6 +6,7 @@
 //   fore    → lo que va por delante de los muebles (rayos de luz, pétalos, la parte delantera de la cúpula…)
 //   lights  → lo que brilla y no se apaga con el modo noche (velas flotantes, luciérnagas…)
 import { WALL_H as H, proj, f1, poly, shade, box, cyl, faceX, faceY, floorM, hashFrac as rnd, skyColors } from './geom.js';
+import { cozy, hobbit, nest, attic, vault } from './cozy.js';
 import { chandelier, hangingLamps, floorInlay, fairyRing, motes, butterflies, birds, pennant, timeMode } from './ambience.js';
 
 const BIG = 4000;
@@ -80,6 +81,7 @@ export function wallScene(room, N, uid, night) {
   const fn = {
     stone: castle, timber: tavern, logs: cabin, wainscot: victorian, stripes: fairytale,
     leaves: forest, glass: glasshouse, stars: tower, shoji: zen, wind,
+    cozy, hobbit, nest, attic, vault,
   }[room.wallStyle];
   return fn ? fn(room, N, uid, night) : plain(room, N);
 }

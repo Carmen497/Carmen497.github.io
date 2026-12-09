@@ -10,7 +10,7 @@ import {
   footprint, itemPreview, FLOOR_OPTIONS, WALL_OPTIONS, WALL_STYLES, SEASONS, GROUPS, activeSeasons, VIEWS, VIEW_TYPES, viewOf, viewLabel,
   toppedBy, baseOf, syncStack, ARTS, artOf, artLabel, onMantel, mantelSlotAt, mantelFree, mantelSpot, screenToMantel, overFireplace, dropToFloor,
 } from '../iso/room.js';
-import { THEMES, themeById, applyTheme, restorePrevDecor, themeSampleRoom, addToAllRooms, removeFromAllRooms, otherRooms } from '../iso/themes.js';
+import { THEMES, themeById, applyTheme, restorePrevDecor, themeSampleRoom, addToAllRooms, removeFromAllRooms, otherRooms, upgradeRoom } from '../iso/themes.js';
 import { pickFiles } from '../importer.js';
 import { openShelf } from './shelf.js';
 import { openBook } from './book.js';
@@ -184,6 +184,7 @@ async function roomView(container, nav) {
   };
 
   function draw() {
+    if (upgradeRoom(room)) saveRoom(room);
     syncStack(room);
     svg.innerHTML = renderRoom(room, booksByShelf(), { edit, selectedId, night });
     // Si la sala se ha hecho más alta (o más baja) por las estanterías apiladas, el encuadre crece con ella

@@ -18,7 +18,22 @@ export const wallHFor = (room) => (room.items.some((i) => i.on) ? TALL_WALL_H : 
 export const toppedBy = (room, it) => room.items.find((i) => i.on === it.id);
 export const baseOf = (room, it) => (it.on && it.slot == null && room.items.find((i) => i.id === it.on)) || it;
 // La de arriba va siempre donde la de abajo
+// La chimenea va siempre con el fondo contra la pared: contra la pared de la derecha mira hacia
+// delante (rot 0) y contra la de la izquierda hacia el otro lado (rot 1); nunca de lado
+export function orientFireplace(room, it) {
+  if (it.type !== 'fireplace') return;
+  const want = it.y === 0 && it.x !== 0 ? 0 : it.x === 0 && it.y !== 0 ? 1 : null;
+  if (want == null || it.rot === want) return;
+  if (canPlace(room, it, it.x, it.y, want)) { it.rot = want; return; }
+  // Si no cabe girada en el mismo sitio, se pega a la pared un poco más allá
+  for (let d = 1; d < room.size; d++) for (const k of [-d, d]) {
+    const x = want ? 0 : it.x + k, y = want ? it.y + k : 0;
+    if (canPlace(room, it, x, y, want)) { it.x = x; it.y = y; it.rot = want; return; }
+  }
+}
+
 export function syncStack(room) {
+  for (const it of room.items) if (it.type === 'fireplace') orientFireplace(room, it);
   for (const it of room.items) {
     if (!it.on) continue;
     let b = room.items.find((i) => i.id === it.on);
@@ -641,6 +656,8 @@ export const WALL_STYLES = [
   { id: 'plain', label: 'Lisa' }, { id: 'stone', label: 'Piedra de castillo' }, { id: 'timber', label: 'Taberna (vigas)' }, { id: 'logs', label: 'Troncos' },
   { id: 'wainscot', label: 'Victoriana' }, { id: 'stripes', label: 'Palacio rosa y dorado' }, { id: 'leaves', label: 'Bosque (al aire libre)' },
   { id: 'glass', label: 'Invernadero de cristal' }, { id: 'wind', label: 'Arcos abiertos al cielo' }, { id: 'stars', label: 'Torre de piedra' }, { id: 'shoji', label: 'Japonesa (shoji)' },
+  { id: 'cozy', label: 'Acogedora con lucecitas' }, { id: 'hobbit', label: 'Casa hobbit' }, { id: 'nest', label: 'Árbol nido' },
+  { id: 'attic', label: 'Buhardilla' }, { id: 'vault', label: 'Biblioteca encantada' },
 ];
 export const WALL_OPTIONS = ['#e9d8c0', '#d6c2a8', '#c9d6c3', '#c8d4e0', '#e8c9c0', '#d9d0e6', '#5b4a63', '#3e4a5a'];
 
