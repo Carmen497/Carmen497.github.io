@@ -1,4 +1,5 @@
 // Biblioteca: sala isométrica (con modo decorar) y vista de lista.
+import { pickColor } from '../colorpicker.js';
 import { h, icon, iconBtn, btn, toast, sheet, promptDialog, confirmDialog, choiceDialog, escapeHtml } from '../ui.js';
 import { getBooks, putBook } from '../db.js';
 import {
@@ -7,7 +8,7 @@ import {
 import {
   renderRoom, roomViewBox, screenToFloor, screenToWall, CATALOG, catalogOf, canPlace, canPlaceWall,
   footprint, itemPreview, FLOOR_OPTIONS, WALL_OPTIONS, WALL_STYLES, SEASONS, GROUPS, activeSeasons, VIEWS, VIEW_TYPES, viewOf, viewLabel,
-  toppedBy, baseOf, syncStack,
+  toppedBy, baseOf, syncStack, ARTS, artOf, artLabel, onMantel, mantelSlotAt, mantelFree, mantelSpot, screenToMantel, overFireplace, dropToFloor,
 } from '../iso/room.js';
 import { THEMES, themeById, applyTheme, restorePrevDecor, themeSampleRoom, addToAllRooms, removeFromAllRooms, otherRooms } from '../iso/themes.js';
 import { pickFiles } from '../importer.js';
@@ -223,7 +224,7 @@ async function roomView(container, nav) {
         const it = baseOf(room, room.items.find((i) => i.id === id));
         const p = toSvg(e.clientX, e.clientY);
         const f = screenToFloor(p.x, p.y);
-        gesture.drag = { it, ox: f.x - (it.x ?? 0), oy: f.y - (it.y ?? 0) };
+        gesture.drag = onMantel(it) ? { it, ox: 0.5, oy: 0.5 } : { it, ox: f.x - (it.x ?? 0), oy: f.y - (it.y ?? 0) };
         if (catalogOf(it.type).wall) {
           const w = screenToWall(p.x, p.y, room.size, true);
           gesture.drag.wo = w.wall === it.wall ? w.t - it.p : catalogOf(it.type).span / 2;
@@ -262,12 +263,25 @@ async function roomView(container, nav) {
         // Se mueve desde el punto por donde lo cogiste y no se sale de la pared
         const w = screenToWall(p.x, p.y, room.size, true);
         const span = catalogOf(it.type).span;
-        const np = Math.max(0, Math.min(room.size - span, Math.round(w.t - gesture.drag.wo)));
+        // En pasos de media casilla: así un cuadro puede quedar centrado encima de la chimenea o de una ventana
+        const np = Math.max(0, Math.min(room.size - span, Math.round((w.t - gesture.drag.wo) * 2) / 2));
         if ((w.wall !== it.wall || np !== it.p) && canPlaceWall(room, it, w.wall, np)) { it.wall = w.wall; it.p = np; draw(); }
       } else {
+        // Los objetos pequeños se pueden subir a la repisa de la chimenea (y moverse por ella, o bajarlos)
+        if (catalogOf(it.type).small) {
+          const m = screenToMantel(p.x, p.y);
+          const fpl = overFireplace(room, m.x, m.y);
+          if (fpl) {
+            const sl = mantelSlotAt(fpl, m.x, m.y);
+            if ((it.on !== fpl.id || it.slot !== sl) && mantelFree(room, it, fpl, sl)) { it.on = fpl.id; it.slot = sl; it.x = fpl.x; it.y = fpl.y; draw(); }
+            return;
+          }
+        }
         const f = screenToFloor(p.x, p.y);
         const nx = Math.round(f.x - gesture.drag.ox), ny = Math.round(f.y - gesture.drag.oy);
-        if ((nx !== it.x || ny !== it.y) && canPlace(room, it, nx, ny)) { it.x = nx; it.y = ny; draw(); }
+        if (onMantel(it)) {
+          if (canPlace(room, { ...it, on: undefined }, nx, ny)) { delete it.on; delete it.slot; it.x = nx; it.y = ny; draw(); }
+        } else if ((nx !== it.x || ny !== it.y) && canPlace(room, it, nx, ny)) { it.x = nx; it.y = ny; draw(); }
       }
     }
   });
@@ -316,14 +330,27 @@ async function roomView(container, nav) {
       if (c.wall) {
         const w = screenToWall(p.x, p.y, room.size);
         if (!w) return toast('Toca una pared para colgarlo');
-        w.p = Math.min(w.p, room.size - c.span);
-        if (!canPlaceWall(room, item, w.wall, w.p)) return toast('No cabe ahí');
-        Object.assign(item, w);
+        // Se cuelga centrado donde tocas, en pasos de media casilla
+        w.p = Math.max(0, Math.min(room.size - c.span, Math.round((w.t - c.span / 2) * 2) / 2));
+        if (!canPlaceWall(room, item, w.wall, w.p)) {
+          const alt = [0.5, -0.5, 1, -1].map((d) => w.p + d).find((p) => p >= 0 && p <= room.size - c.span && canPlaceWall(room, item, w.wall, p));
+          if (alt == null) return toast('No cabe ahí');
+          w.p = alt;
+        }
+        item.wall = w.wall; item.p = w.p;
       } else {
         const f = screenToFloor(p.x, p.y);
         let x = Math.floor(f.x), y = Math.floor(f.y);
         const under = placing.type === 'shelf' && id && room.items.find((i) => i.id === id && i.type === 'shelf');
-        if (under && !under.on && !toppedBy(room, under)) {
+        // Un objeto pequeño tocando la chimenea se pone encima, en la repisa
+        const m = screenToMantel(p.x, p.y);
+        const tapped = id && room.items.find((i) => i.id === id);
+        const fpl = c.small && (tapped?.type === 'fireplace' ? tapped : tapped && onMantel(tapped) ? room.items.find((i) => i.id === tapped.on) : overFireplace(room, m.x, m.y, 0));
+        if (fpl) {
+          const sl = mantelSpot(room, item, fpl, mantelSlotAt(fpl, m.x, m.y));
+          if (sl == null) return toast('Ya no cabe nada más en la repisa');
+          Object.assign(item, { on: fpl.id, slot: sl, x: fpl.x, y: fpl.y });
+        } else if (under && !under.on && !toppedBy(room, under)) {
           Object.assign(item, { on: under.id, x: under.x, y: under.y, rot: under.rot, color: under.color || item.color });
         } else if (under && !canPlace(room, item, x, y)) {
           return toast('Esa ya tiene otra encima');
@@ -431,7 +458,7 @@ async function roomView(container, nav) {
     if (sel) {
       const c = catalogOf(sel.type);
       const actions = h('div', { class: 'row gap wrap center' });
-      if (!c.wall && c.w !== c.d) actions.append(h('button', { class: 'pill', onclick: () => rotate(baseOf(room, sel)) }, icon('rotate', 18), 'Girar'));
+      if (!c.wall && (c.w !== c.d || c.turnable) && !onMantel(sel)) actions.append(h('button', { class: 'pill', onclick: () => rotate(baseOf(room, sel)) }, icon('rotate', 18), 'Girar'));
       if (c.wall) actions.append(h('button', { class: 'pill', onclick: () => moveWall(sel) }, icon('move', 18), 'Otra pared'));
       if (sel.type === 'shelf') actions.append(h('button', { class: 'pill', onclick: () => renameShelf(sel) }, icon('edit', 18), 'Nombre'));
       if (sel.type === 'shelf' && !sel.on && !toppedBy(room, sel)) actions.append(h('button', { class: 'pill', onclick: () => stackOn(sel) }, '📚 ', 'Poner otra encima'));
@@ -445,11 +472,16 @@ async function roomView(container, nav) {
         const i = VIEWS.findIndex((v) => v[0] === viewOf(sel));
         sel.view = VIEWS[(i + 1) % VIEWS.length][0]; draw(); saveRoom(room); renderEditBar();
       } }, '🏞️ ', `Vista: ${viewLabel(viewOf(sel))}`));
+      if (c.art) actions.append(h('button', { class: 'pill', onclick: () => {
+        const i = ARTS.findIndex((a) => a[0] === artOf(sel));
+        sel.art = ARTS[(i + 1) % ARTS.length][0]; draw(); saveRoom(room); renderEditBar();
+      } }, '🖼️ ', artLabel(artOf(sel))));
       if (c.colorable || sel.type === 'shelf') {
-        const input = h('input', { type: 'color', value: sel.color || c.color || '#888888', class: 'color-input' });
-        input.addEventListener('input', () => { sel.color = input.value; draw(); });
-        input.addEventListener('change', () => saveRoom(room));
-        actions.append(h('label', { class: 'pill' }, input, 'Color'));
+        actions.append(h('button', { class: 'pill', onclick: () => focusOn(sel) || pickColor(sel.color || c.color || '#888888', {
+          title: `Color: ${sel.name || c.label}`,
+          onInput: (col) => { sel.color = col; draw(); },
+          onDone: () => { saveRoom(room); renderEditBar(); },
+        }) }, h('span', { class: 'dot', style: { background: sel.color || c.color || '#888888' } }), 'Color'));
       }
       if (sel.type !== 'shelf') {
         actions.append(sel.shared
@@ -461,7 +493,7 @@ async function roomView(container, nav) {
       }
       actions.append(h('button', { class: 'pill danger', onclick: () => remove(sel) }, icon('trash', 18), 'Quitar'));
       editBar.append(
-        h('div', { class: 'edit-head' }, h('strong', {}, sel.name || c.label), h('span', { class: 'muted small' }, c.wall ? 'Arrástralo por la pared' : 'Arrástralo para moverlo'),
+        h('div', { class: 'edit-head' }, h('strong', {}, sel.name || c.label), h('span', { class: 'muted small' }, c.wall ? 'Arrástralo por la pared' : c.small && room.items.some((i) => i.type === 'fireplace') ? 'Arrástralo; también a la chimenea' : 'Arrástralo para moverlo'),
           btn('Listo', () => { selectedId = null; draw(); renderEditBar(); }, 'ghost small')),
         actions);
       return;
@@ -476,7 +508,7 @@ async function roomView(container, nav) {
     for (const c of CATALOG.filter((x) => (x.season || x.group || 'muebles') === palTab)) {
       const pv = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       pv.innerHTML = itemPreview(c.type);
-      const b = h('button', { class: `pal-item ${placing?.type === c.type ? 'on' : ''}`, onclick: () => { placing = placing?.type === c.type ? null : c; renderEditBar(); if (placing) toast(c.wall ? 'Toca una pared para colgarlo' : c.type === 'shelf' ? 'Toca el suelo, o toca una estantería para ponerla encima' : 'Toca el suelo para colocarlo'); } }, pv, h('span', {}, c.label));
+      const b = h('button', { class: `pal-item ${placing?.type === c.type ? 'on' : ''}`, onclick: () => { placing = placing?.type === c.type ? null : c; renderEditBar(); if (placing) toast(c.wall ? 'Toca una pared para colgarlo' : c.type === 'shelf' ? 'Toca el suelo, o toca una estantería para ponerla encima' : c.small && room.items.some((i) => i.type === 'fireplace') ? 'Toca el suelo, o la chimenea para ponerlo encima' : 'Toca el suelo para colocarlo'); } }, pv, h('span', {}, c.label));
       palette.append(b);
     }
     editBar.append(
@@ -495,6 +527,17 @@ async function roomView(container, nav) {
     }));
   }
 
+  // Mueve la vista para que el objeto quede en la parte de arriba (la de abajo la tapa el selector de color)
+  function focusOn(it) {
+    const el = svg.querySelector(`[data-id="${it.id}"]`);
+    if (!el) return;
+    const bb = el.getBoundingClientRect(), wr = wrap.getBoundingClientRect(), m = svg.getScreenCTM();
+    if (!m) return;
+    const tx = wr.left + wr.width / 2, ty = (Math.max(wr.top, 0) + window.innerHeight * 0.54) / 2;
+    view.cx += (bb.left + bb.width / 2 - tx) / m.a;
+    view.cy += (bb.top + bb.height / 2 - ty) / m.d;
+    clampView(); applyView();
+  }
   async function stackOn(under) {
     const item = { id: 'shelf-' + Date.now().toString(36), type: 'shelf', on: under.id, x: under.x, y: under.y, rot: under.rot, color: under.color || catalogOf('shelf').color, name: 'Nueva estantería', tag: '' };
     room.items.push(item);
@@ -551,7 +594,9 @@ async function roomView(container, nav) {
       }
     }
     const top = toppedBy(room, it);
-    if (top) delete top.on;
+    if (top && it.type === 'shelf') delete top.on;
+    // Lo que había en la repisa baja al suelo
+    if (it.type === 'fireplace') for (const o of room.items.filter((o) => o.on === it.id)) { room.items = room.items.filter((x) => x !== it); dropToFloor(room, o); }
     room.items = room.items.filter((i) => i.id !== it.id);
     selectedId = null;
     await saveRoom(room);
@@ -564,9 +609,8 @@ async function roomView(container, nav) {
     body.append(h('label', { class: 'label' }, 'Color de las paredes'));
     const walls = h('div', { class: 'swatches' });
     for (const c of WALL_OPTIONS) walls.append(h('button', { class: `swatch ${room.wall === c ? 'on' : ''}`, style: { background: c }, onclick: () => { room.wall = c; saveRoom(room); draw(); s.close(); roomOptions(); } }));
-    const custom = h('input', { type: 'color', value: room.wall, class: 'color-input' });
-    custom.addEventListener('change', () => { room.wall = custom.value; saveRoom(room); draw(); });
-    walls.append(h('label', { class: 'swatch custom' }, custom, '+'));
+    walls.append(h('button', { class: 'swatch custom', title: 'Más colores', style: { background: 'conic-gradient(#e0554a, #f2c94c, #6fbf73, #4aa3df, #9b7cc2, #e0554a)' },
+      onclick: () => { s.close(); pickColor(room.wall, { title: 'Color de las paredes', onInput: (col) => { room.wall = col; draw(); }, onDone: () => { saveRoom(room); roomOptions(); } }); } }));
     body.append(walls);
     body.append(h('label', { class: 'label' }, 'Pared'));
     const wstyles = h('div', { class: 'chips' });

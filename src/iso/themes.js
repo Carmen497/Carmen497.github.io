@@ -1,10 +1,12 @@
 // Salas ya decoradas («temas»). Al elegir una cambian paredes, suelo y adornos; las estanterías
 // (y sus libros) se quedan donde están. La decoración anterior se guarda para poder volver a ella.
-import { catalogOf, canPlace, canPlaceWall } from './room.js';
+import { catalogOf, canPlace, canPlaceWall, mantelSpot } from './room.js';
 
 const b = (type, p, extra) => ({ type, wall: 'b', p, ...extra });
 const a = (type, p, extra) => ({ type, wall: 'a', p, ...extra });
 const f = (type, x, y, extra) => ({ type, x, y, rot: 0, ...extra });
+// Encima de la chimenea (slot: 0 a la izquierda, 0.5 en medio, 1 a la derecha)
+const m = (type, slot, extra) => ({ type, on: 'chimenea', slot, x: 0, y: 0, rot: 0, ...extra });
 
 export const THEMES = [
   {
@@ -16,7 +18,7 @@ export const THEMES = [
   {
     id: 'taberna', label: 'Taberna medieval', desc: 'Vigas de madera, chimenea, barriles y velas',
     wall: '#dcc8a6', wallStyle: 'timber', floor: 'darkwood',
-    items: [f('fireplace', 0, 5, { rot: 1 }), a('shield', 6, { color: '#7a2e2e' }), a('torch', 1), b('torch', 7), b('banner', 3, { color: '#7a2e2e' }),
+    items: [f('fireplace', 0, 5, { rot: 1 }), m('candles', 0), m('hourglass', 1), a('shield', 5.5, { color: '#7a2e2e' }), a('torch', 1), b('torch', 7), b('banner', 3, { color: '#7a2e2e' }),
       f('barrel', 6, 0), f('barrel', 7, 0), f('barrel', 7, 1), f('chest', 3, 0, { color: '#6b4226' }), f('rug', 2, 3, { color: '#8c4a2a' }),
       f('table', 3, 4), f('pouf', 2, 4, { color: '#7a5230' }), f('pouf', 4, 4, { color: '#7a5230' }), f('candles', 5, 5), f('stack', 6, 4), f('cat', 1, 6, { color: '#7a6a5a' })],
   },
@@ -63,14 +65,14 @@ export const THEMES = [
   {
     id: 'victoriana', label: 'Biblioteca victoriana', desc: 'Verde oscuro, madera, chimenea y globo',
     wall: '#2f4a3e', wallStyle: 'wainscot', floor: 'darkwood',
-    items: [f('fireplace', 0, 5, { rot: 1 }), a('mirror', 5), b('painting', 3, { color: '#8a6a3a' }), a('painting', 1, { color: '#5d7a8a' }), a('clock', 7), b('window', 6),
+    items: [f('fireplace', 0, 5, { rot: 1 }), m('mantelclock', 0), m('openbook', 1), a('mirror', 5.5), b('painting', 3, { color: '#8a6a3a' }), a('painting', 1, { color: '#5d7a8a' }), a('clock', 7), b('window', 6),
       f('sofa', 2, 4, { color: '#6b2f2a' }), f('rug', 2, 5, { color: '#7a3b2a' }), f('table', 3, 6), f('armchair', 5, 5, { color: '#6b2f2a' }), f('globe', 6, 1),
       f('lamp', 4, 4), f('stack', 7, 5), f('plant', 7, 2)],
   },
   {
     id: 'cabana', label: 'Cabaña de montaña', desc: 'Troncos, chimenea y leña, con montañas nevadas detrás',
     wall: '#a8723f', wallStyle: 'logs', floor: 'wood',
-    items: [f('fireplace', 0, 5, { rot: 1 }), b('window', 6), a('painting', 1, { color: '#4f7a6b' }), a('wallshelf', 5, { color: '#5a3d2b' }), b('antlers', 3), b('lights', 0),
+    items: [f('fireplace', 0, 5, { rot: 1 }), m('lantern', 0), m('jar', 1), b('window', 6), a('painting', 1, { color: '#4f7a6b' }), a('wallshelf', 5, { color: '#5a3d2b' }), b('antlers', 3), b('lights', 0),
       f('rug', 2, 4, { color: '#8c3a2e' }), f('woodpile', 1, 5), f('armchair', 2, 4, { color: '#a33a2e' }), f('table', 3, 5), f('stack', 4, 4), f('lamp', 5, 4),
       f('plant', 7, 1), f('candles', 6, 6), f('cat', 1, 6, { color: '#7a6a5a' })],
   },
@@ -86,10 +88,17 @@ function placeAll(room, list, prefix, scale = true) {
     if (!c.type) return;
     const it = { ...src, id: src.id || `${src.type}-${prefix}${i}` };
     if (!it.color && c.color) it.color = c.color;
+    // Encima de la chimenea: en la de esta sala, si tiene y queda hueco
+    if (it.slot != null) {
+      const fpl = room.items.find((o) => o.id === it.on && o.type === 'fireplace') || room.items.find((o) => o.type === 'fireplace');
+      const sl = fpl && mantelSpot(room, it, fpl, it.slot);
+      if (sl != null) { Object.assign(it, { on: fpl.id, slot: sl, x: fpl.x, y: fpl.y }); room.items.push(it); return; }
+      delete it.on; delete it.slot;
+    }
     if (c.wall) {
-      const p0 = Math.min(N - c.span, Math.round(src.p * k));
+      const p0 = Math.min(N - c.span, Math.round(src.p * k * 2) / 2); // en pasos de media casilla
       const opts = [];
-      for (const w of ['a', 'b']) for (let p = 0; p <= N - c.span; p++) opts.push({ w, p, d: Math.abs(p - p0) + (w === src.wall ? 0 : 100) });
+      for (const w of ['a', 'b']) for (let p = 0; p <= N - c.span; p += 0.5) opts.push({ w, p, d: Math.abs(p - p0) + (w === src.wall ? 0 : 100) });
       opts.sort((x, y) => x.d - y.d);
       const ok = opts.find((o) => canPlaceWall(room, it, o.w, o.p));
       if (!ok) return;

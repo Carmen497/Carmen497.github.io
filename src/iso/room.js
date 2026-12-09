@@ -6,6 +6,8 @@ import { wallScene, floorScene, onWalls } from './scenes.js';
 import { vista, viewOf, windowLight, VIEWS, VIEW_TYPES, viewLabel } from './ambience.js';
 export { VIEWS, VIEW_TYPES, viewOf, viewLabel };
 export { WALL_H, proj, shade };
+import { ARTS, artOf, artLabel, drawPainting, newWallItem, drawTelescope, drawLadder, drawDesk, drawLantern, drawJar, drawMantelClock, drawHourglass, drawOpenBook, drawBlossomTree, moonRug } from './decor.js';
+export { ARTS, artOf, artLabel };
 const SHELF_H = 128;
 export const SHELF_ROWS = 4;
 export const SHELF_PER_ROW = 10;
@@ -14,15 +16,71 @@ const TALL_WALL_H = SHELF_H * 2 + 16;
 export const wallHFor = (room) => (room.items.some((i) => i.on) ? TALL_WALL_H : BASE_WALL_H);
 // Estantería que tiene otra encima (la de arriba guarda en «on» el id de la de abajo)
 export const toppedBy = (room, it) => room.items.find((i) => i.on === it.id);
-export const baseOf = (room, it) => (it.on && room.items.find((i) => i.id === it.on)) || it;
+export const baseOf = (room, it) => (it.on && it.slot == null && room.items.find((i) => i.id === it.on)) || it;
 // La de arriba va siempre donde la de abajo
 export function syncStack(room) {
   for (const it of room.items) {
     if (!it.on) continue;
-    const b = room.items.find((i) => i.id === it.on);
+    let b = room.items.find((i) => i.id === it.on);
+    if (it.slot != null) {
+      // Encima de la chimenea; si viene de otra sala, se pone en la chimenea de esta
+      if (!b || b.type !== 'fireplace') {
+        b = room.items.find((i) => i.type === 'fireplace' && mantelFree(room, it, i, it.slot));
+        if (b) it.on = b.id;
+      }
+      if (!b) { dropToFloor(room, it); continue; }
+      it.x = b.x; it.y = b.y;
+      continue;
+    }
     if (!b || b.type !== 'shelf') { delete it.on; continue; }
     it.x = b.x; it.y = b.y; it.rot = b.rot;
   }
+}
+
+// ---------- Encima de la chimenea ----------
+// Los objetos pequeños (small en el catálogo) se pueden poner sobre la repisa: on = id de la chimenea y
+// slot = 0, 0.5 o 1 (dónde está a lo largo de la repisa, en casillas)
+export const MANTEL_Z = 76;
+const MANTEL_SCALE = 0.62;
+export const onMantel = (it) => !!it.on && it.slot != null;
+export function mantelSlotAt(fp, fx, fy) {
+  const along = fp.rot % 2 ? fy - fp.y : fx - fp.x;
+  return Math.max(0, Math.min(1, Math.round((along - 0.5) * 2) / 2));
+}
+export function mantelFree(room, it, fp, slot) {
+  return !room.items.some((o) => o !== it && o.id !== it.id && o.on === fp.id && o.slot != null && Math.abs(o.slot - slot) < 1);
+}
+// Primer hueco libre de la repisa (el más cercano a want)
+export function mantelSpot(room, it, fp, want = 0.5) {
+  return [want, 0.5, 0, 1].find((sl) => mantelFree(room, it, fp, sl));
+}
+// El punto del suelo que queda «debajo» de lo que tocas a la altura de la repisa
+export const screenToMantel = (sx, sy) => screenToFloor(sx, sy + MANTEL_Z);
+export function overFireplace(room, fx, fy, pad = 0.15) {
+  return room.items.find((i) => {
+    if (i.type !== 'fireplace') return false;
+    const fp = footprint(i);
+    return fx >= i.x - pad && fx <= i.x + fp.w + pad && fy >= i.y - pad && fy <= i.y + fp.d + pad;
+  });
+}
+// Lo baja de la repisa al hueco libre del suelo más cercano (si no hay ninguno, se queda donde esté)
+export function dropToFloor(room, it) {
+  delete it.on; delete it.slot;
+  const x0 = it.x, y0 = it.y, opts = [];
+  for (let x = 0; x < room.size; x++) for (let y = 0; y < room.size; y++) opts.push([x, y, Math.hypot(x - x0 - 0.5, y - y0 - 1.5)]);
+  opts.sort((a, b) => a[2] - b[2]);
+  const ok = opts.find(([x, y]) => canPlace(room, it, x, y));
+  if (ok) { it.x = ok[0]; it.y = ok[1]; }
+}
+function mantelPoint(b, slot, z = 0) {
+  const along = slot + 0.5;
+  return b.rot % 2 ? proj(b.x + 0.31, b.y + along, MANTEL_Z + z * MANTEL_SCALE) : proj(b.x + along, b.y + 0.31, MANTEL_Z + z * MANTEL_SCALE);
+}
+function drawOnMantel(it, b, night) {
+  const [mx, my] = mantelPoint(b, it.slot);
+  const [cx, cy] = proj(0.5, 0.5, 0);
+  const g = drawFloorItem({ ...it, x: 0, y: 0, on: undefined }, [], night);
+  return `<ellipse cx="${f1(mx)}" cy="${f1(my)}" rx="10" ry="4" fill="#000" opacity=".18"/><g transform="translate(${f1(mx - cx * MANTEL_SCALE)},${f1(my - cy * MANTEL_SCALE)}) scale(${MANTEL_SCALE})">${g}</g>`;
 }
 
 // ---------- Catálogo de objetos ----------
@@ -33,19 +91,29 @@ export const CATALOG = [
   { type: 'pouf', label: 'Puf', w: 1, d: 1, color: '#d08a5a', colorable: true },
   { type: 'table', label: 'Mesita con té', w: 1, d: 1 },
   { type: 'lamp', label: 'Lámpara', w: 1, d: 1 },
-  { type: 'plant', label: 'Planta', w: 1, d: 1 },
+  { type: 'plant', label: 'Planta', w: 1, d: 1, small: true },
   { type: 'bigplant', label: 'Planta grande', w: 1, d: 1 },
-  { type: 'cactus', label: 'Cactus', w: 1, d: 1 },
-  { type: 'cat', label: 'Gato', w: 1, d: 1, color: '#e0a15b', colorable: true },
-  { type: 'stack', label: 'Pila de libros', w: 1, d: 1 },
+  { type: 'cactus', label: 'Cactus', w: 1, d: 1, small: true },
+  { type: 'cat', label: 'Gato', w: 1, d: 1, color: '#e0a15b', colorable: true, small: true },
+  { type: 'stack', label: 'Pila de libros', w: 1, d: 1, small: true },
   { type: 'fireplace', label: 'Chimenea', w: 2, d: 1 },
   { type: 'rug', label: 'Alfombra', w: 3, d: 2, color: '#b65b48', colorable: true, flat: true },
   { type: 'roundrug', label: 'Alfombra redonda', w: 2, d: 2, color: '#d9b26a', colorable: true, flat: true },
   { type: 'window', label: 'Ventana', wall: true, span: 2 },
-  { type: 'painting', label: 'Cuadro', wall: true, span: 1, color: '#6d9a8b', colorable: true },
+  { type: 'painting', label: 'Cuadro', wall: true, span: 1, color: '#6d9a8b', colorable: true, art: true },
   { type: 'clock', label: 'Reloj', wall: true, span: 1 },
   { type: 'lights', label: 'Guirnalda de luces', wall: true, span: 3 },
   { type: 'wallshelf', label: 'Balda', wall: true, span: 2, color: '#8a5a3b', colorable: true },
+  { type: 'bigpainting', label: 'Cuadro grande', wall: true, span: 2, color: '#6d9a8b', colorable: true, art: true },
+  { type: 'hanginglantern', label: 'Farol colgante', wall: true, span: 1, overlay: true },
+  { type: 'desk', label: 'Escritorio', w: 2, d: 1, color: '#6b4a33', colorable: true },
+  { type: 'ladder', label: 'Escalera de biblioteca', w: 1, d: 1, color: '#8a5a3b', colorable: true, turnable: true },
+  { type: 'lantern', label: 'Farol', w: 1, d: 1, small: true },
+  { type: 'jar', label: 'Tarro de lucecitas', w: 1, d: 1, small: true },
+  { type: 'mantelclock', label: 'Reloj de repisa', w: 1, d: 1, small: true },
+  { type: 'hourglass', label: 'Reloj de arena', w: 1, d: 1, small: true },
+  { type: 'openbook', label: 'Libro abierto', w: 1, d: 1, small: true },
+  { type: 'moonrug', label: 'Alfombra de luna', w: 2, d: 2, color: '#1f2f5a', colorable: true, flat: true },
   // ---- De los temas (cada grupo tiene su pestaña en Decorar) ----
   { type: 'balcony', label: 'Balcón con vistas', wall: true, span: 2, group: 'castillo' },
   { type: 'banner', label: 'Estandarte', wall: true, span: 1, color: '#8c2b3a', colorable: true, group: 'castillo' },
@@ -55,45 +123,51 @@ export const CATALOG = [
   { type: 'armor', label: 'Armadura', w: 1, d: 1, color: '#b23a3a', colorable: true, group: 'castillo' },
   { type: 'barrel', label: 'Barril', w: 1, d: 1, group: 'castillo' },
   { type: 'chest', label: 'Cofre', w: 1, d: 1, color: '#7a4a2a', colorable: true, group: 'castillo' },
-  { type: 'candles', label: 'Velas', w: 1, d: 1, group: 'castillo' },
+  { type: 'candles', label: 'Velas', w: 1, d: 1, group: 'castillo', small: true },
   { type: 'throne', label: 'Trono', w: 1, d: 1, color: '#8c2b3a', colorable: true, group: 'cuento' },
   { type: 'archwindow', label: 'Ventanal', wall: true, span: 2, group: 'cuento' },
   { type: 'mirror', label: 'Espejo', wall: true, span: 1, group: 'cuento' },
   { type: 'candelabra', label: 'Candelabro', wall: true, span: 1, group: 'cuento' },
   { type: 'fountain', label: 'Fuente', w: 1, d: 1, group: 'cuento' },
-  { type: 'mushrooms', label: 'Setas', w: 1, d: 1, color: '#d9443a', colorable: true, group: 'naturaleza' },
+  { type: 'mushrooms', label: 'Setas', w: 1, d: 1, color: '#d9443a', colorable: true, group: 'naturaleza', small: true },
   { type: 'stump', label: 'Tocón', w: 1, d: 1, group: 'naturaleza' },
-  { type: 'fern', label: 'Helecho', w: 1, d: 1, group: 'naturaleza' },
+  { type: 'fern', label: 'Helecho', w: 1, d: 1, group: 'naturaleza', small: true },
   { type: 'palm', label: 'Palmera', w: 1, d: 1, group: 'naturaleza' },
   { type: 'bench', label: 'Banco de jardín', w: 2, d: 1, group: 'naturaleza' },
   { type: 'vines', label: 'Enredadera', wall: true, span: 3, overlay: true, group: 'naturaleza' },
   { type: 'fireflies', label: 'Luciérnagas', wall: true, span: 3, overlay: true, group: 'naturaleza' },
-  { type: 'crystalball', label: 'Bola de cristal', w: 1, d: 1, group: 'magia' },
-  { type: 'cauldron', label: 'Caldero', w: 1, d: 1, group: 'magia' },
-  { type: 'globe', label: 'Globo terráqueo', w: 1, d: 1, group: 'magia' },
+  { type: 'blossomtree', label: 'Árbol en flor', w: 1, d: 1, group: 'naturaleza' },
+  { type: 'butterflies', label: 'Mariposas enmarcadas', wall: true, span: 1, group: 'naturaleza' },
+  { type: 'crystalball', label: 'Bola de cristal', w: 1, d: 1, group: 'magia', small: true },
+  { type: 'cauldron', label: 'Caldero', w: 1, d: 1, group: 'magia', small: true },
+  { type: 'globe', label: 'Globo terráqueo', w: 1, d: 1, group: 'magia', small: true },
   { type: 'stars', label: 'Estrellas colgantes', wall: true, span: 3, overlay: true, group: 'magia' },
-  { type: 'bonsai', label: 'Bonsái', w: 1, d: 1, group: 'zen' },
+  { type: 'telescope', label: 'Telescopio', w: 1, d: 1, group: 'magia', turnable: true },
+  { type: 'starchart', label: 'Carta astral', wall: true, span: 1, group: 'magia' },
+  { type: 'moonbanner', label: 'Estandarte de luna', wall: true, span: 1, color: '#1f2f5a', colorable: true, group: 'magia' },
+  { type: 'crystalstar', label: 'Estrella de cristal', wall: true, span: 1, overlay: true, group: 'magia' },
+  { type: 'bonsai', label: 'Bonsái', w: 1, d: 1, group: 'zen', small: true },
   { type: 'stonelantern', label: 'Farol de piedra', w: 1, d: 1, group: 'zen' },
   { type: 'woodpile', label: 'Leñera', w: 1, d: 1, group: 'cabana' },
   { type: 'antlers', label: 'Cornamenta', wall: true, span: 1, group: 'cabana' },
   { type: 'paperlanterns', label: 'Farolillos', wall: true, span: 3, overlay: true, group: 'zen' },
   // ---- De temporada (solo se ofrecen en sus fechas; lo ya colocado se queda) ----
   { type: 'xmastree', label: 'Árbol de Navidad', w: 1, d: 1, season: 'navidad' },
-  { type: 'gifts', label: 'Regalos', w: 1, d: 1, color: '#c0392b', colorable: true, season: 'navidad' },
+  { type: 'gifts', label: 'Regalos', w: 1, d: 1, color: '#c0392b', colorable: true, season: 'navidad', small: true },
   { type: 'snowman', label: 'Muñeco de nieve', w: 1, d: 1, season: 'navidad' },
-  { type: 'poinsettia', label: 'Flor de Pascua', w: 1, d: 1, season: 'navidad' },
+  { type: 'poinsettia', label: 'Flor de Pascua', w: 1, d: 1, season: 'navidad', small: true },
   { type: 'wreath', label: 'Corona', wall: true, span: 1, season: 'navidad' },
   { type: 'stockings', label: 'Calcetines', wall: true, span: 2, season: 'navidad' },
   { type: 'xmaslights', label: 'Espumillón', wall: true, span: 3, overlay: true, season: 'navidad' },
   { type: 'hearts', label: 'Guirnalda de corazones', wall: true, span: 3, overlay: true, season: 'sanvalentin' },
-  { type: 'roses', label: 'Rosas', w: 1, d: 1, season: 'sanvalentin' },
-  { type: 'flowervase', label: 'Jarrón de flores', w: 1, d: 1, season: 'primavera' },
+  { type: 'roses', label: 'Rosas', w: 1, d: 1, season: 'sanvalentin', small: true },
+  { type: 'flowervase', label: 'Jarrón de flores', w: 1, d: 1, season: 'primavera', small: true },
   { type: 'flowergarland', label: 'Guirnalda de flores', wall: true, span: 3, overlay: true, season: 'primavera' },
-  { type: 'sunflowers', label: 'Girasoles', w: 1, d: 1, season: 'verano' },
+  { type: 'sunflowers', label: 'Girasoles', w: 1, d: 1, season: 'verano', small: true },
   { type: 'bunting', label: 'Banderines', wall: true, span: 3, overlay: true, season: 'verano' },
   { type: 'leafwreath', label: 'Corona de otoño', wall: true, span: 1, season: 'otono' },
   { type: 'leafpile', label: 'Hojas secas', w: 1, d: 1, flat: true, season: 'otono' },
-  { type: 'pumpkin', label: 'Calabaza', w: 1, d: 1, season: 'halloween' },
+  { type: 'pumpkin', label: 'Calabaza', w: 1, d: 1, season: 'halloween', small: true },
   { type: 'bats', label: 'Murciélagos', wall: true, span: 2, overlay: true, season: 'halloween' },
 ];
 
@@ -245,34 +319,57 @@ function drawShelf(it, books, topped = false) {
   return box(x0, y0, z0, w, d, H, c) + `<g transform="${faceX(x0 + w, y0 + d, z0 + H)}">${shelfFace(d * 32, H, c, books, it.plants, opt)}</g>`;
 }
 
+// Sillón y sofá: patas de madera, respaldo capitoné, cojines y (en el sofá) una manta por encima
 function drawSeat(it, len) {
   const c = it.color || '#4f7a6b';
-  const { x, y } = it;
+  const r = it.rot % 2;
   const L = len - 0.24;
-  if (!(it.rot % 2)) {
-    return box(x + 0.12, y + 0.18, 0, L, 0.7, 10, shade(c, 0.6))
-      + box(x + 0.12, y + 0.1, 10, L, 0.2, 36, c)
-      + box(x + 0.12, y + 0.3, 10, 0.15, 0.58, 18, c)
-      + box(x + 0.27, y + 0.3, 10, L - 0.3, 0.58, 9, shade(c, 1.08))
-      + (len > 1 ? box(x + len / 2 - 0.02, y + 0.3, 19, 0.04, 0.58, 0.5, shade(c, 0.8)) : '')
-      + box(x + 0.12 + L - 0.15, y + 0.3, 10, 0.15, 0.58, 18, c);
+  // a: a lo largo, b: de fondo (0 = contra la pared)
+  const B = (a, bb, z, la, lb, hh, col) => (r ? box(it.x + bb, it.y + a, z, lb, la, hh, col) : box(it.x + a, it.y + bb, z, la, lb, hh, col));
+  const P = (a, bb, z) => (r ? proj(it.x + bb, it.y + a, z) : proj(it.x + a, it.y + bb, z));
+  const wood = '#4a3222', pillow = ['#e9c66a', '#c25b7a', '#e6d9c3'];
+  let s = '';
+  for (const [a, bb] of [[0.16, 0.2], [0.12 + L - 0.08, 0.2], [0.16, 0.8], [0.12 + L - 0.08, 0.8]]) s += B(a, bb, 0, 0.05, 0.05, 5, wood);
+  s += B(0.12, 0.18, 4, L, 0.7, 9, shade(c, 0.62));
+  s += B(0.12, 0.08, 13, L, 0.2, 40, c);
+  s += B(0.12, 0.3, 13, 0.16, 0.58, 17, shade(c, 1.02));
+  s += B(0.28, 0.3, 13, L - 0.32, 0.58, 9, shade(c, 1.1));
+  if (len > 1) s += B(len / 2 - 0.02, 0.3, 22, 0.04, 0.58, 0.5, shade(c, 0.8));
+  s += B(0.12 + L - 0.16, 0.3, 13, 0.16, 0.58, 17, shade(c, 1.02));
+  // Botones del capitoné
+  for (let i = 0; i < len * 3; i++) for (const z of [33, 44]) {
+    const [bx, by] = P(0.3 + ((i + (z === 44 ? 0.5 : 0)) * (L - 0.36)) / (len * 3), 0.285, z);
+    s += `<circle cx="${f1(bx)}" cy="${f1(by)}" r="1" fill="${shade(c, 0.6)}"/>`;
   }
-  return box(x + 0.18, y + 0.12, 0, 0.7, L, 10, shade(c, 0.6))
-    + box(x + 0.1, y + 0.12, 10, 0.2, L, 36, c)
-    + box(x + 0.3, y + 0.12, 10, 0.58, 0.15, 18, c)
-    + box(x + 0.3, y + 0.27, 10, 0.58, L - 0.3, 9, shade(c, 1.08))
-    + box(x + 0.3, y + 0.12 + L - 0.15, 10, 0.58, 0.15, 18, c);
+  // Cojines apoyados en el respaldo
+  const cush = (a, col) => { const [x, y] = P(a, 0.36, 30); return `<path d="M${f1(x - 8)},${f1(y + 7)} q-1,-9 2,-14 q6,1 13,-1 q2,6 1,13 q-7,3 -16,2z" fill="${col}"/><path d="M${f1(x - 5)},${f1(y)} q4,1 9,-1" stroke="${shade(col, 0.8)}" stroke-width=".7" fill="none"/>`; };
+  s += cush(0.42, pillow[hashFrac(it.id) * 3 | 0]);
+  if (len > 1) {
+    s += cush(L - 0.2, pillow[(hashFrac(it.id) * 3 + 1) % 3 | 0]);
+    // Manta de cuadros sobre un brazo
+    const col = '#b6532f';
+    s += B(0.1 + L - 0.2, 0.28, 30, 0.22, 0.62, 1.5, col) + B(0.1 + L - 0.2, 0.88, 16, 0.22, 0.03, 15, shade(col, 0.9));
+    const [tx, ty] = P(0.12 + L - 0.09, 0.9, 16);
+    for (let k = 0; k < 4; k++) s += `<line x1="${f1(tx - 6 + k * 3)}" y1="${f1(ty + 2)}" x2="${f1(tx - 6 + k * 3)}" y2="${f1(ty + 5)}" stroke="${shade(col, 1.3)}" stroke-width=".9"/>`;
+  }
+  return s;
 }
 
+// Lámpara de pie: pie de latón y pantalla plisada con ribete dorado
 function drawLamp(it) {
   const cx = it.x + 0.5, cy = it.y + 0.5;
   const [bx, by] = proj(cx, cy, 3);
   const [, ty] = proj(cx, cy, 72);
-  let s = cyl(cx, cy, 0, 0.13, 3, '#3a3a3a');
-  s += `<line x1="${f1(bx)}" y1="${f1(by)}" x2="${f1(bx)}" y2="${f1(ty)}" stroke="#3a3a3a" stroke-width="2.2"/>`;
-  const rb = 0.24 * 45.25, rt = 0.15 * 45.25, top = ty - 20;
-  s += `<path d="M${f1(bx - rb)},${f1(ty)} L${f1(bx - rt)},${f1(top)} L${f1(bx + rt)},${f1(top)} L${f1(bx + rb)},${f1(ty)} Z" fill="#f3dfb0"/>`;
-  s += `<ellipse cx="${f1(bx)}" cy="${f1(ty)}" rx="${f1(rb)}" ry="${f1(rb / 2)}" fill="#ffe9a8"/>`;
+  let s = cyl(cx, cy, 0, 0.14, 3, '#8a6a2a');
+  s += `<line x1="${f1(bx)}" y1="${f1(by)}" x2="${f1(bx)}" y2="${f1(ty)}" stroke="#b98a3a" stroke-width="2.4"/>`;
+  s += `<circle cx="${f1(bx)}" cy="${f1(by - 30)}" r="2" fill="#c9a24a"/>`;
+  const rb = 0.26 * 45.25, rt = 0.14 * 45.25, top = ty - 22;
+  s += `<path d="M${f1(bx - rb)},${f1(ty)} L${f1(bx - rt)},${f1(top)} L${f1(bx + rt)},${f1(top)} L${f1(bx + rb)},${f1(ty)} Z" fill="#f3d9a0"/>`;
+  for (let i = 1; i < 7; i++) { const t = i / 7; s += `<line x1="${f1(bx - rb + 2 * rb * t)}" y1="${f1(ty)}" x2="${f1(bx - rt + 2 * rt * t)}" y2="${f1(top)}" stroke="#e2c07e" stroke-width=".8"/>`; }
+  s += `<ellipse cx="${f1(bx)}" cy="${f1(ty)}" rx="${f1(rb)}" ry="${f1(rb / 2.2)}" fill="#ffe9a8"/>`;
+  s += `<path d="M${f1(bx - rb)},${f1(ty)} a${f1(rb)},${f1(rb / 2.2)} 0 0 0 ${f1(2 * rb)},0" fill="none" stroke="#c9a24a" stroke-width="1.6"/>`;
+  s += `<path d="M${f1(bx - rt)},${f1(top)} h${f1(2 * rt)}" stroke="#c9a24a" stroke-width="1.4"/>`;
+  for (let i = 0; i < 9; i++) { const a = Math.PI * (i / 8); s += `<line x1="${f1(bx - Math.cos(a) * rb)}" y1="${f1(ty + Math.sin(a) * rb / 2.2)}" x2="${f1(bx - Math.cos(a) * rb)}" y2="${f1(ty + Math.sin(a) * rb / 2.2 + 3)}" stroke="#c9a24a" stroke-width=".8"/>`; }
   return s;
 }
 
@@ -391,7 +488,9 @@ function drawRug(it) {
   const fp = footprint(it);
   const W = fp.w * 32, D = fp.d * 32;
   let s = `<g transform="${floorM(it.x, it.y, 0.5)}">`;
-  if (it.type === 'roundrug') {
+  if (it.type === 'moonrug') {
+    s += moonRug(W, D, c);
+  } else if (it.type === 'roundrug') {
     s += `<ellipse cx="${W / 2}" cy="${D / 2}" rx="${W / 2 - 3}" ry="${D / 2 - 3}" fill="${c}"/>`;
     s += `<ellipse cx="${W / 2}" cy="${D / 2}" rx="${W / 2 - 9}" ry="${D / 2 - 9}" fill="none" stroke="${shade(c, 1.35)}" stroke-width="2.5" stroke-dasharray="5 3"/>`;
     s += `<ellipse cx="${W / 2}" cy="${D / 2}" rx="${W / 4}" ry="${D / 4}" fill="${shade(c, 0.85)}"/>`;
@@ -420,10 +519,7 @@ function drawWallItem(it) {
     s += `<path d="M2,-4 h12 v74 q-6,-10 -12,0 Z" fill="#c25b4a" opacity=".92"/><path d="M${W - 2},-4 h-12 v74 q6,-10 12,0 Z" fill="#c25b4a" opacity=".92"/>`;
     s += `<rect x="0" y="-6" width="${W}" height="3" rx="1.5" fill="#6b4a33"/>`;
   } else if (it.type === 'painting') {
-    const col = it.color || '#6d9a8b';
-    s += `<rect x="4" y="0" width="${W - 8}" height="34" fill="#b08a4a"/><rect x="7" y="3" width="${W - 14}" height="28" fill="${shade(col, 1.5)}"/>`;
-    s += `<circle cx="${W - 12}" cy="11" r="3.5" fill="#f2c94c"/>`;
-    s += `<path d="M7,31 L13,18 L19,26 L23,20 L${W - 7},31 Z" fill="${col}"/><path d="M7,31 L16,24 L${W - 7},31 Z" fill="${shade(col, 0.7)}"/>`;
+    s += drawPainting(it, W);
   } else if (it.type === 'clock') {
     const d = new Date();
     const ha = ((d.getHours() % 12) + d.getMinutes() / 60) * 30, ma = d.getMinutes() * 6;
@@ -478,18 +574,45 @@ function drawWallItem(it) {
     for (let i = 0; i < 6; i++) { const hh = 14 + (i * 7) % 6; s += `<rect x="${x}" y="${20 - hh}" width="4.5" height="${hh}" fill="${bc[i]}"/>`; x += 5; }
     s += `<path d="M${W - 18},20 h8 v-6 a4,4 0 0 0 -8,0 Z" fill="#c06a45"/>` + leaves(W - 14, 13, 5, 12, 140, ['#5d9a55', '#4f8a4b']);
     s += `<rect x="2" y="20" width="${W - 4}" height="4" fill="${col}"/><rect x="2" y="24" width="${W - 4}" height="1.5" fill="${shade(col, 0.6)}"/>`;
-  } else s += themeWallItem(it, W);
+  } else s += newWallItem(it, W) ?? themeWallItem(it, W);
   return s;
 }
 
-const WALL_ITEM_Z = { window: 140, painting: 120, clock: 135, lights: 160, wallshelf: 105, wreath: 130, leafwreath: 130, stockings: 75, xmaslights: 162, hearts: 160, flowergarland: 160, bunting: 162, bats: 155,
+const WALL_ITEM_Z = { bigpainting: 128, hanginglantern: 168, crystalstar: 168, starchart: 126, butterflies: 124, moonbanner: 150, window: 140, painting: 120, clock: 135, lights: 160, wallshelf: 105, wreath: 130, leafwreath: 130, stockings: 75, xmaslights: 162, hearts: 160, flowergarland: 160, bunting: 162, bats: 155,
   balcony: 150, antlers: 135, banner: 150, tapestry: 152, torch: 125, shield: 135, archwindow: 160, mirror: 132, candelabra: 120, vines: 168, fireflies: 150, stars: 166, paperlanterns: 166 };
 
 // Guirnaldas y colgantes van pegados al techo aunque la pared sea más alta
-const HANG_TOP = new Set(['lights', 'xmaslights', 'hearts', 'flowergarland', 'bunting', 'bats', 'vines', 'fireflies', 'stars', 'paperlanterns']);
+const HANG_TOP = new Set(['hanginglantern', 'crystalstar', 'lights', 'xmaslights', 'hearts', 'flowergarland', 'bunting', 'bats', 'vines', 'fireflies', 'stars', 'paperlanterns']);
+// Lo que cuelga por debajo de su punto de anclaje (para subirlo por encima de las estanterías)
+const WALL_ITEM_DROP = { bigpainting: 50, starchart: 30, butterflies: 30, moonbanner: 60, painting: 34, clock: 28, wallshelf: 26, banner: 63, tapestry: 86, torch: 34, shield: 42, mirror: 43, candelabra: 34, antlers: 35, wreath: 32, leafwreath: 31, stockings: 23 };
+const FIXED_WALL = new Set(['window', 'archwindow', 'balcony']);
+// Las paredes casi siempre están cubiertas de estanterías: un cuadro, un reloj o un espejo que caiga detrás de
+// una estantería se sube para que se vea por encima de ella (ventanas y balcones van siempre donde están)
+let wallLift = new Map();
+function computeWallLift(items) {
+  wallLift = new Map();
+  const shelves = items.filter((i) => i.type === 'shelf' && !i.on);
+  for (const it of items) {
+    const drop = WALL_ITEM_DROP[it.type];
+    if (drop == null || !catalogOf(it.type).wall || FIXED_WALL.has(it.type) || HANG_TOP.has(it.type)) continue;
+    const span = catalogOf(it.type).span;
+    let top = 0;
+    for (const sh of shelves) {
+      const fp = footprint(sh);
+      const against = it.wall === 'b' ? sh.y === 0 && sh.x < it.p + span - 0.1 && sh.x + fp.w > it.p + 0.1
+        : sh.x === 0 && sh.y < it.p + span - 0.1 && sh.y + fp.d > it.p + 0.1;
+      if (against) top = Math.max(top, items.some((o) => o.on === sh.id && o.slot == null) ? SHELF_H * 2 : SHELF_H);
+    }
+    if (!top) continue;
+    const base = WALL_ITEM_Z[it.type] || 120;
+    if (base - drop >= top) continue;
+    const z = Math.min(WALL_H - 4, Math.max(base, top + drop + 6));
+    if (z !== base) wallLift.set(it.id, z - base);
+  }
+}
 function wallTransform(it) {
   const c = catalogOf(it.type);
-  const z = (WALL_ITEM_Z[it.type] || 120) + (HANG_TOP.has(it.type) ? WALL_H - BASE_WALL_H : 0);
+  const z = (WALL_ITEM_Z[it.type] || 120) + (HANG_TOP.has(it.type) ? WALL_H - BASE_WALL_H : 0) + (wallLift.get(it.id) || 0);
   return it.wall === 'a' ? faceX(0.02, it.p + c.span, z) : faceY(0.02, it.p, z);
 }
 
@@ -607,6 +730,15 @@ function drawFloorItem(it, books, night, topped = false) {
     case 'bonsai': return drawBonsai(it);
     case 'stonelantern': return drawStoneLantern(it);
     case 'woodpile': return drawWoodpile(it);
+    case 'telescope': return drawTelescope(it);
+    case 'ladder': return drawLadder(it);
+    case 'desk': return drawDesk(it);
+    case 'lantern': return drawLantern(it);
+    case 'jar': return drawJar(it);
+    case 'mantelclock': return drawMantelClock(it);
+    case 'hourglass': return drawHourglass(it);
+    case 'openbook': return drawOpenBook(it);
+    case 'blossomtree': return drawBlossomTree(it);
   }
   return '';
 }
@@ -717,6 +849,8 @@ export function renderRoom(room, booksByShelf, { edit = false, selectedId = null
   s += shell.shell;
 
   const items = room.items;
+  computeWallLift(items);
+  const byId = new Map(items.map((i) => [i.id, i]));
   // Objetos de pared
   for (const it of items.filter((i) => catalogOf(i.type).wall)) {
     // Zona invisible para poder tocarlo con el dedo aunque el dibujo sea fino (la guirnalda)
@@ -739,15 +873,17 @@ export function renderRoom(room, booksByShelf, { edit = false, selectedId = null
   // Huella del seleccionado
   if (edit && selectedId) {
     const it = items.find((i) => i.id === selectedId);
-    const fp = it && footprint(it);
+    const fp = it && !onMantel(it) && footprint(it);
     if (fp) s += poly([[it.x, it.y, 1], [it.x + fp.w, it.y, 1], [it.x + fp.w, it.y + fp.d, 1], [it.x, it.y + fp.d, 1]], 'class="footprint" pointer-events="none"');
   }
   // Muebles ordenados de atrás hacia delante
   const floorItems = items.filter((i) => !catalogOf(i.type).wall && !catalogOf(i.type).flat);
-  floorItems.sort((a, b) => {
-    const fa = footprint(a), fb = footprint(b);
-    return (a.x + a.y + (fa.w + fa.d) / 2 + (a.on ? 0.01 : 0)) - (b.x + b.y + (fb.w + fb.d) / 2 + (b.on ? 0.01 : 0));
-  });
+  // Lo que está encima de otra cosa (estantería apilada, objeto en la repisa) va justo después de ella
+  const depth = (it) => {
+    const b = (it.on && byId.get(it.on)) || it, fp = footprint(b);
+    return b.x + b.y + (fp.w + fp.d) / 2 + (it.on ? 0.01 + (it.slot || 0) * 0.001 : 0);
+  };
+  floorItems.sort((a, b) => depth(a) - depth(b));
   const topped = new Set(items.filter((i) => i.on).map((i) => i.on));
   // Sombra suave bajo cada mueble
   for (const it of floorItems) {
@@ -756,7 +892,7 @@ export function renderRoom(room, booksByShelf, { edit = false, selectedId = null
     s += `<g transform="${floorM(it.x, it.y, 0)}" pointer-events="none"><ellipse cx="${fp.w * 16 + 3}" cy="${fp.d * 16 + 3}" rx="${fp.w * 16 + 6}" ry="${fp.d * 16 + 6}" fill="url(#softshadow)"/></g>`;
   }
   for (const it of floorItems) {
-    const g = drawFloorItem(it, booksByShelf[it.id] || [], night, topped.has(it.id));
+    const g = onMantel(it) && byId.get(it.on) ? drawOnMantel(it, byId.get(it.on), night) : drawFloorItem(it, booksByShelf[it.id] || [], night, topped.has(it.id));
     s += `<g class="item ${it.type === 'shelf' ? 'shelf' : ''} ${it.id === selectedId ? 'selected' : ''}" data-id="${it.id}">${g}</g>`;
   }
 
@@ -766,19 +902,26 @@ export function renderRoom(room, booksByShelf, { edit = false, selectedId = null
   if (night) {
     s += `<rect x="-4000" y="-4000" width="8000" height="8000" fill="#0d1230" opacity=".38" pointer-events="none"/>`;
     for (const it of items) {
-      if (it.type === 'lamp') { const [x, y] = proj(it.x + 0.5, it.y + 0.5, 60); s += `<circle class="glow" cx="${x}" cy="${y}" r="60" fill="url(#glow)" pointer-events="none"/>`; }
+      const mb = onMantel(it) && byId.get(it.on);
+      const at = (z) => (mb ? mantelPoint(mb, it.slot, z) : proj(it.x + 0.5, it.y + 0.5, z));
+      if (it.type === 'lamp') { const [x, y] = at(60); s += `<circle class="glow" cx="${x}" cy="${y}" r="60" fill="url(#glow)" pointer-events="none"/>`; }
       if (it.type === 'fireplace') { const fp = footprint(it); const [x, y] = proj(it.x + fp.w / 2, it.y + fp.d, 20); s += `<circle class="glow fire" cx="${x}" cy="${y}" r="65" fill="url(#fireglow)" pointer-events="none"/>`; }
       if (it.type === 'xmastree') { const [x, y] = proj(it.x + 0.5, it.y + 0.5, 45); s += `<circle class="glow" cx="${x}" cy="${y}" r="38" fill="url(#glow)" fill-opacity=".6" pointer-events="none"/>`; }
       if (it.type === 'lights') { const c = catalogOf('lights'); const [x, y] = it.wall === 'a' ? proj(0, it.p + c.span / 2, 150) : proj(it.p + c.span / 2, 0, 150); s += `<circle class="glow" cx="${x}" cy="${y}" r="40" fill="url(#glow)" fill-opacity=".5" pointer-events="none"/>`; }
-      const wallAt = (z) => { const sp = catalogOf(it.type).span; return it.wall === 'a' ? proj(0.1, it.p + sp / 2, z) : proj(it.p + sp / 2, 0.1, z); };
+      const wallAt = (z0) => { const sp = catalogOf(it.type).span, z = z0 + (wallLift.get(it.id) || 0); return it.wall === 'a' ? proj(0.1, it.p + sp / 2, z) : proj(it.p + sp / 2, 0.1, z); };
       const glowAt = ([x, y], r, o = 1) => { s += `<circle class="glow" cx="${f1(x)}" cy="${f1(y)}" r="${r}" fill="url(#glow)" fill-opacity="${o}" pointer-events="none"/>`; };
       if (it.type === 'torch') glowAt(wallAt(128), 50);
       if (it.type === 'candelabra') glowAt(wallAt(112), 42, 0.8);
       if (it.type === 'paperlanterns') glowAt(wallAt(150), 46, 0.6);
+      if (it.type === 'hanginglantern') glowAt(wallAt(WALL_ITEM_Z.hanginglantern + WALL_H - BASE_WALL_H - 25), 44, 0.8);
+      if (it.type === 'crystalstar') glowAt(wallAt(WALL_ITEM_Z.crystalstar + WALL_H - BASE_WALL_H - 18), 40, 0.7);
+      if (it.type === 'lantern') glowAt(at(16), 32, 0.85);
+      if (it.type === 'jar') glowAt(at(14), 26, 0.7);
+      if (it.type === 'desk') { const r = it.rot % 2; glowAt(proj(it.x + (r ? 0.55 : 1.65), it.y + (r ? 1.65 : 0.55), 46), 30, 0.8); }
       if (it.type === 'fireflies') glowAt(wallAt(115), 48, 0.45);
-      if (it.type === 'candles') glowAt(proj(it.x + 0.5, it.y + 0.5, 22), 34, 0.8);
-      if (it.type === 'crystalball') glowAt(proj(it.x + 0.5, it.y + 0.5, 36), 30, 0.7);
-      if (it.type === 'stonelantern') glowAt(proj(it.x + 0.5, it.y + 0.5, 40), 30, 0.8);
+      if (it.type === 'candles') glowAt(at(22), 34, 0.8);
+      if (it.type === 'crystalball') glowAt(at(36), 30, 0.7);
+      if (it.type === 'stonelantern') glowAt(at(40), 30, 0.8);
       if (it.type === 'balcony') { const [x, y] = wallAt(40); s += `<ellipse cx="${f1(x)}" cy="${f1(y)}" rx="60" ry="42" fill="#9fb4ff" opacity=".1" pointer-events="none"/>`; }
       if (it.type === 'archwindow') { const [x, y] = wallAt(90); s += `<ellipse cx="${f1(x)}" cy="${f1(y)}" rx="50" ry="40" fill="#9fb4ff" opacity=".08" pointer-events="none"/>`; }
       if (it.type === 'window') { const c = catalogOf('window'); const [x, y] = it.wall === 'a' ? proj(0.3, it.p + c.span / 2, 100) : proj(it.p + c.span / 2, 0.3, 100); s += `<ellipse cx="${x}" cy="${y}" rx="50" ry="40" fill="#9fb4ff" opacity=".08" pointer-events="none"/>`; }
