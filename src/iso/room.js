@@ -9,6 +9,20 @@ export { WALL_H, proj, shade };
 const SHELF_H = 128;
 export const SHELF_ROWS = 4;
 export const SHELF_PER_ROW = 10;
+// Dos estanterías una encima de otra: cada una mide la mitad de la pared y lleva 3 baldas
+const STACK_H = 84, STACK_ROWS = 3;
+// Estantería que tiene otra encima (la de arriba guarda en «on» el id de la de abajo)
+export const toppedBy = (room, it) => room.items.find((i) => i.on === it.id);
+export const baseOf = (room, it) => (it.on && room.items.find((i) => i.id === it.on)) || it;
+// La de arriba va siempre donde la de abajo
+export function syncStack(room) {
+  for (const it of room.items) {
+    if (!it.on) continue;
+    const b = room.items.find((i) => i.id === it.on);
+    if (!b || b.type !== 'shelf') { delete it.on; continue; }
+    it.x = b.x; it.y = b.y; it.rot = b.rot;
+  }
+}
 
 // ---------- Catálogo de objetos ----------
 export const CATALOG = [
@@ -114,7 +128,7 @@ export function canPlace(room, it, x, y, rot = it.rot || 0) {
   if (x < 0 || y < 0 || x + fp.w > room.size || y + fp.d > room.size) return false;
   if (c.flat) return true;
   for (const o of room.items) {
-    if (o.id === it.id || catalogOf(o.type).wall || catalogOf(o.type).flat) continue;
+    if (o.id === it.id || o.on || catalogOf(o.type).wall || catalogOf(o.type).flat) continue;
     const of = footprint(o);
     if (x < o.x + of.w && x + fp.w > o.x && y < o.y + of.d && y + fp.d > o.y) return false;
   }
@@ -172,20 +186,22 @@ const SHELF_PLANTS = [
   { at: 0, side: 'right', kind: 'tall' },
 ];
 
-function shelfFace(W, H, c, books, plants = 0) {
+function shelfFace(W, H, c, books, plants = 0, { rows = SHELF_ROWS, covered = false } = {}) {
   const pad = 4, top = 6, bottom = 6;
-  const rowH = (H - top - bottom) / SHELF_ROWS;
+  const rowH = (H - top - bottom) / rows;
   let s = `<rect x="0" y="0" width="${f1(W)}" height="${H}" fill="${shade(c, 0.98)}"/>`;
   s += `<rect x="${pad}" y="${top}" width="${f1(W - pad * 2)}" height="${H - top - bottom}" fill="${shade(c, 0.42)}"/>`;
   const sw = (W - pad * 2 - 2) / SHELF_PER_ROW;
-  const spots = SHELF_PLANTS.slice(0, Math.max(0, Math.min(5, plants | 0)));
+  const spots = SHELF_PLANTS.slice(0, Math.max(0, Math.min(5, plants | 0)))
+    .filter((x) => !(covered && x.at === 'top'))
+    .map((x) => (x.at === 'top' ? x : { ...x, at: Math.min(x.at, rows - 1) }));
   let after = '', used = 0;
   for (const sp of spots.filter((x) => x.at === 'top')) {
     const px = sp.side === 'left' ? 10 : W - 10;
     after += potPlant(px, 0.5, sp.kind, 1.25);
     if (sp.kind === 'ivy') after += ivyTrail(px + 2, 1, Math.min(H * 0.55, 60));
   }
-  for (let r = 0; r < SHELF_ROWS; r++) {
+  for (let r = 0; r < rows; r++) {
     const rowTop = top + r * rowH;
     const baseY = rowTop + rowH - 3;
     // Una planta en la balda ocupa el sitio de tres libros
@@ -216,14 +232,17 @@ function shelfFace(W, H, c, books, plants = 0) {
   return s + after;
 }
 
-function drawShelf(it, books) {
+function drawShelf(it, books, topped = false) {
   const c = it.color || '#8a5a3b';
+  const stacked = topped || !!it.on;
+  const H = stacked ? STACK_H : SHELF_H, z0 = it.on ? STACK_H : 0;
+  const opt = { rows: stacked ? STACK_ROWS : SHELF_ROWS, covered: topped };
   if (!(it.rot % 2)) {
     const x0 = it.x + 0.05, y0 = it.y + 0.08, w = 1.9, d = 0.42;
-    return box(x0, y0, 0, w, d, SHELF_H, c) + `<g transform="${faceY(y0 + d, x0, SHELF_H)}">${shelfFace(w * 32, SHELF_H, c, books, it.plants)}</g>`;
+    return box(x0, y0, z0, w, d, H, c) + `<g transform="${faceY(y0 + d, x0, z0 + H)}">${shelfFace(w * 32, H, c, books, it.plants, opt)}</g>`;
   }
   const x0 = it.x + 0.08, y0 = it.y + 0.05, w = 0.42, d = 1.9;
-  return box(x0, y0, 0, w, d, SHELF_H, c) + `<g transform="${faceX(x0 + w, y0 + d, SHELF_H)}">${shelfFace(d * 32, SHELF_H, c, books, it.plants)}</g>`;
+  return box(x0, y0, z0, w, d, H, c) + `<g transform="${faceX(x0 + w, y0 + d, z0 + H)}">${shelfFace(d * 32, H, c, books, it.plants, opt)}</g>`;
 }
 
 function drawSeat(it, len) {
@@ -547,9 +566,9 @@ function buildShell(room, edit, uid, night) {
   return { shell: s, fore: sc.fore || '', lights: sc.lights || '' };
 }
 
-function drawFloorItem(it, books, night) {
+function drawFloorItem(it, books, night, topped = false) {
   switch (it.type) {
-    case 'shelf': return drawShelf(it, books);
+    case 'shelf': return drawShelf(it, books, topped);
     case 'armchair': return drawSeat(it, 1);
     case 'sofa': return drawSeat(it, 2);
     case 'lamp': return drawLamp(it);
@@ -724,15 +743,17 @@ export function renderRoom(room, booksByShelf, { edit = false, selectedId = null
   const floorItems = items.filter((i) => !catalogOf(i.type).wall && !catalogOf(i.type).flat);
   floorItems.sort((a, b) => {
     const fa = footprint(a), fb = footprint(b);
-    return (a.x + a.y + (fa.w + fa.d) / 2) - (b.x + b.y + (fb.w + fb.d) / 2);
+    return (a.x + a.y + (fa.w + fa.d) / 2 + (a.on ? 0.01 : 0)) - (b.x + b.y + (fb.w + fb.d) / 2 + (b.on ? 0.01 : 0));
   });
+  const topped = new Set(items.filter((i) => i.on).map((i) => i.on));
   // Sombra suave bajo cada mueble
   for (const it of floorItems) {
+    if (it.on) continue;
     const fp = footprint(it);
     s += `<g transform="${floorM(it.x, it.y, 0)}" pointer-events="none"><ellipse cx="${fp.w * 16 + 3}" cy="${fp.d * 16 + 3}" rx="${fp.w * 16 + 6}" ry="${fp.d * 16 + 6}" fill="url(#softshadow)"/></g>`;
   }
   for (const it of floorItems) {
-    const g = drawFloorItem(it, booksByShelf[it.id] || [], night);
+    const g = drawFloorItem(it, booksByShelf[it.id] || [], night, topped.has(it.id));
     s += `<g class="item ${it.type === 'shelf' ? 'shelf' : ''} ${it.id === selectedId ? 'selected' : ''}" data-id="${it.id}">${g}</g>`;
   }
 
@@ -766,7 +787,8 @@ export function renderRoom(room, booksByShelf, { edit = false, selectedId = null
   if (labels && !edit) {
     for (const it of items.filter((i) => i.type === 'shelf' && i.name)) {
       const fp = footprint(it);
-      const [x, y] = proj(it.x + fp.w / 2, it.y + fp.d / 2, SHELF_H + 18);
+      const z = it.on ? STACK_H * 2 + 18 : topped.has(it.id) ? STACK_H - 4 : SHELF_H + 18;
+      const [x, y] = proj(it.x + fp.w / 2, it.y + fp.d / 2, z);
       const name = it.name.length > 18 ? it.name.slice(0, 17) + '…' : it.name;
       const w = name.length * 5.6 + 16;
       s += `<g class="shelf-label" data-id="${it.id}"><rect x="${f1(x - w / 2)}" y="${f1(y - 11)}" width="${f1(w)}" height="17" rx="8.5"/><text x="${f1(x)}" y="${f1(y + 1.5)}" text-anchor="middle">${escapeXml(name)}</text></g>`;

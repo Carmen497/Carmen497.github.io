@@ -7,6 +7,7 @@ import {
 import {
   renderRoom, roomViewBox, screenToFloor, screenToWall, CATALOG, catalogOf, canPlace, canPlaceWall,
   footprint, itemPreview, FLOOR_OPTIONS, WALL_OPTIONS, WALL_STYLES, SEASONS, GROUPS, activeSeasons, VIEWS, VIEW_TYPES, viewOf, viewLabel,
+  toppedBy, baseOf, syncStack,
 } from '../iso/room.js';
 import { THEMES, themeById, applyTheme, restorePrevDecor, themeSampleRoom, addToAllRooms, removeFromAllRooms, otherRooms } from '../iso/themes.js';
 import { pickFiles } from '../importer.js';
@@ -182,6 +183,7 @@ async function roomView(container, nav) {
   };
 
   function draw() {
+    syncStack(room);
     svg.innerHTML = renderRoom(room, booksByShelf(), { edit, selectedId, night });
     dirty = true;
     applyView();
@@ -214,7 +216,7 @@ async function roomView(container, nav) {
       const id = target?.dataset.id;
       gesture = { type: 'tap', sx: e.clientX, sy: e.clientY, id, start: { ...view } };
       if (edit && id && id === selectedId) {
-        const it = room.items.find((i) => i.id === id);
+        const it = baseOf(room, room.items.find((i) => i.id === id));
         const p = toSvg(e.clientX, e.clientY);
         const f = screenToFloor(p.x, p.y);
         gesture.drag = { it, ox: f.x - (it.x ?? 0), oy: f.y - (it.y ?? 0) };
@@ -313,11 +315,16 @@ async function roomView(container, nav) {
       } else {
         const f = screenToFloor(p.x, p.y);
         let x = Math.floor(f.x), y = Math.floor(f.y);
-        if (!canPlace(room, item, x, y)) {
+        const under = placing.type === 'shelf' && id && room.items.find((i) => i.id === id && i.type === 'shelf');
+        if (under && !under.on && !toppedBy(room, under)) {
+          Object.assign(item, { on: under.id, x: under.x, y: under.y, rot: under.rot, color: under.color || item.color });
+        } else if (under && !canPlace(room, item, x, y)) {
+          return toast('Esa ya tiene otra encima');
+        } else if (!canPlace(room, item, x, y)) {
           item.rot = 1;
           if (!canPlace(room, item, x, y)) return toast('No cabe ahí, prueba otro sitio');
         }
-        Object.assign(item, { x, y });
+        if (!item.on) Object.assign(item, { x, y });
       }
       room.items.push(item);
       selectedId = item.id;
@@ -417,9 +424,10 @@ async function roomView(container, nav) {
     if (sel) {
       const c = catalogOf(sel.type);
       const actions = h('div', { class: 'row gap wrap center' });
-      if (!c.wall && c.w !== c.d) actions.append(h('button', { class: 'pill', onclick: () => rotate(sel) }, icon('rotate', 18), 'Girar'));
+      if (!c.wall && c.w !== c.d) actions.append(h('button', { class: 'pill', onclick: () => rotate(baseOf(room, sel)) }, icon('rotate', 18), 'Girar'));
       if (c.wall) actions.append(h('button', { class: 'pill', onclick: () => moveWall(sel) }, icon('move', 18), 'Otra pared'));
       if (sel.type === 'shelf') actions.append(h('button', { class: 'pill', onclick: () => renameShelf(sel) }, icon('edit', 18), 'Nombre'));
+      if (sel.type === 'shelf' && !sel.on && !toppedBy(room, sel)) actions.append(h('button', { class: 'pill', onclick: () => stackOn(sel) }, '📚 ', 'Poner otra encima'));
       if (sel.type === 'shelf') {
         // Plantas en la estantería, de 0 a 5: cada toque añade una (y después de 5 vuelve a 0)
         const n = sel.plants || 0;
@@ -461,7 +469,7 @@ async function roomView(container, nav) {
     for (const c of CATALOG.filter((x) => (x.season || x.group || 'muebles') === palTab)) {
       const pv = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       pv.innerHTML = itemPreview(c.type);
-      const b = h('button', { class: `pal-item ${placing?.type === c.type ? 'on' : ''}`, onclick: () => { placing = placing?.type === c.type ? null : c; renderEditBar(); if (placing) toast(c.wall ? 'Toca una pared para colgarlo' : 'Toca el suelo para colocarlo'); } }, pv, h('span', {}, c.label));
+      const b = h('button', { class: `pal-item ${placing?.type === c.type ? 'on' : ''}`, onclick: () => { placing = placing?.type === c.type ? null : c; renderEditBar(); if (placing) toast(c.wall ? 'Toca una pared para colgarlo' : c.type === 'shelf' ? 'Toca el suelo, o toca una estantería para ponerla encima' : 'Toca el suelo para colocarlo'); } }, pv, h('span', {}, c.label));
       palette.append(b);
     }
     editBar.append(
@@ -480,6 +488,14 @@ async function roomView(container, nav) {
     }));
   }
 
+  async function stackOn(under) {
+    const item = { id: 'shelf-' + Date.now().toString(36), type: 'shelf', on: under.id, x: under.x, y: under.y, rot: under.rot, color: under.color || catalogOf('shelf').color, name: 'Nueva estantería', tag: '' };
+    room.items.push(item);
+    selectedId = item.id;
+    await saveRoom(room);
+    draw(); renderEditBar();
+    renameShelf(item);
+  }
   function rotate(it) {
     const nr = (it.rot + 1) % 2;
     if (canPlace(room, it, it.x, it.y, nr)) { it.rot = nr; }
@@ -527,6 +543,8 @@ async function roomView(container, nav) {
         return;
       }
     }
+    const top = toppedBy(room, it);
+    if (top) delete top.on;
     room.items = room.items.filter((i) => i.id !== it.id);
     selectedId = null;
     await saveRoom(room);
