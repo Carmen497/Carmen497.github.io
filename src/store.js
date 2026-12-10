@@ -59,7 +59,7 @@ export function defaultRoom() {
     floor: 'wood',
     items: [
       { id: 'shelf-1', type: 'shelf', x: 1, y: 0, rot: 0, name: 'Mis favoritos', tag: '', color: '#8a5a3b' },
-      { id: 'shelf-2', type: 'shelf', x: 4, y: 0, rot: 0, name: 'Pendientes', tag: '', auto: 'pendiente', color: '#8a5a3b' },
+      { id: 'shelf-2', type: 'shelf', x: 5, y: 0, rot: 0, name: 'Pendientes', tag: '', auto: 'pendiente', color: '#8a5a3b' },
       { id: 'shelf-3', type: 'shelf', x: 0, y: 3, rot: 1, name: 'Sagas', tag: '', auto: 'saga', color: '#8a5a3b' },
       { id: 'win-1', type: 'window', wall: 'b', p: 6 },
       { id: 'paint-1', type: 'painting', wall: 'a', p: 1, color: '#6d9a8b' },
