@@ -12,8 +12,10 @@ const SHELF_H = 128;
 export const SHELF_ROWS = 4;
 export const SHELF_PER_ROW = 10;
 // Con estanterías una encima de otra la sala se hace más alta para que quepan las dos enteras
-const TALL_WALL_H = SHELF_H * 2 + 16;
-export const wallHFor = (room) => (room.items.some((i) => i.on) ? TALL_WALL_H : BASE_WALL_H);
+const TALL_WALL_H = SHELF_H * 2 + 72;
+// Altura de referencia de lo que cuelga del techo (sus alturas están pensadas para una pared de 170)
+const HANG_REF = 170;
+export const wallHFor = (room) => (room.items.some((i) => i.on && i.slot == null) ? TALL_WALL_H : BASE_WALL_H);
 // Estantería que tiene otra encima (la de arriba guarda en «on» el id de la de abajo)
 export const toppedBy = (room, it) => room.items.find((i) => i.on === it.id);
 export const baseOf = (room, it) => (it.on && it.slot == null && room.items.find((i) => i.id === it.on)) || it;
@@ -621,13 +623,13 @@ function computeWallLift(items) {
     if (!top) continue;
     const base = WALL_ITEM_Z[it.type] || 120;
     if (base - drop >= top) continue;
-    const z = Math.min(WALL_H - 4, Math.max(base, top + drop + 6));
+    const z = Math.min(WALL_H - 4, Math.max(base, top + drop + 16));
     if (z !== base) wallLift.set(it.id, z - base);
   }
 }
 function wallTransform(it) {
   const c = catalogOf(it.type);
-  const z = (WALL_ITEM_Z[it.type] || 120) + (HANG_TOP.has(it.type) ? WALL_H - BASE_WALL_H : 0) + (wallLift.get(it.id) || 0);
+  const z = (WALL_ITEM_Z[it.type] || 120) + (HANG_TOP.has(it.type) ? WALL_H - HANG_REF : 0) + (wallLift.get(it.id) || 0);
   return it.wall === 'a' ? faceX(0.02, it.p + c.span, z) : faceY(0.02, it.p, z);
 }
 
@@ -662,19 +664,32 @@ export const WALL_STYLES = [
 export const WALL_OPTIONS = ['#e9d8c0', '#d6c2a8', '#c9d6c3', '#c8d4e0', '#e8c9c0', '#d9d0e6', '#5b4a63', '#3e4a5a'];
 
 const shellCache = new Map();
+// Tramos de pared (en píxeles de pared) donde un cuadro o una ventana llega a la altura de la balda de arriba:
+// ahí la balda se corta para no taparlo
+function ledgeGaps(room) {
+  const gaps = { a: [], b: [] }, z0 = WALL_H - 80, z1 = WALL_H - 40;
+  for (const it of room.items) {
+    const c = catalogOf(it.type);
+    if (!c.wall || c.overlay || it.type === 'lights' || HANG_TOP.has(it.type)) continue;
+    const top = (WALL_ITEM_Z[it.type] || 120) + (wallLift.get(it.id) || 0), bottom = top - (WALL_ITEM_DROP[it.type] ?? 40);
+    if (top > z0 && bottom < z1) gaps[it.wall]?.push([it.p * 32 - 4, (it.p + c.span) * 32 + 4]);
+  }
+  return gaps;
+}
 function drawRoomShell(room, edit, uid = '', night = false) {
-  const key = [room.size, room.wall, room.wallStyle, room.floor, edit, uid, night, new Date().getHours(), WALL_H].join('|');
+  const gaps = ledgeGaps(room);
+  const key = [room.size, room.wall, room.wallStyle, room.floor, edit, uid, night, new Date().getHours(), WALL_H, JSON.stringify(gaps)].join('|');
   if (shellCache.has(key)) return shellCache.get(key);
   if (shellCache.size > 30) shellCache.clear();
-  const out = buildShell(room, edit, uid, night);
+  const out = buildShell(room, edit, uid, night, gaps);
   shellCache.set(key, out);
   return out;
 }
-function buildShell(room, edit, uid, night) {
+function buildShell(room, edit, uid, night, gaps) {
   const N = room.size, W = N * 32;
   const [fa, fb] = FLOORS[room.floor] || FLOORS.wood;
   const wall = room.wall || '#e9d8c0';
-  const sc = wallScene(room, N, uid, night);
+  const sc = wallScene(room, N, uid, night, gaps);
   const fl = floorScene(room, N, uid, fa, fb, night);
   let s = `<defs>${sc.defs || ''}${fl.defs || ''}</defs>` + (sc.bg || '');
   if (!sc.hideWalls) {
@@ -862,11 +877,11 @@ export function renderRoom(room, booksByShelf, { edit = false, selectedId = null
     <radialGradient id="fireglow"><stop offset="0" stop-color="#ff9a3c" stop-opacity=".3"/><stop offset="1" stop-color="#ff7a2c" stop-opacity="0"/></radialGradient>
   </defs>`;
   s = s.replace('</defs>', COMMON_DEFS + '</defs>');
+  const items = room.items;
+  computeWallLift(items);
   const shell = drawRoomShell(room, edit, uid, night);
   s += shell.shell;
 
-  const items = room.items;
-  computeWallLift(items);
   const byId = new Map(items.map((i) => [i.id, i]));
   // Objetos de pared
   for (const it of items.filter((i) => catalogOf(i.type).wall)) {
@@ -930,8 +945,8 @@ export function renderRoom(room, booksByShelf, { edit = false, selectedId = null
       if (it.type === 'torch') glowAt(wallAt(128), 50);
       if (it.type === 'candelabra') glowAt(wallAt(112), 42, 0.8);
       if (it.type === 'paperlanterns') glowAt(wallAt(150), 46, 0.6);
-      if (it.type === 'hanginglantern') glowAt(wallAt(WALL_ITEM_Z.hanginglantern + WALL_H - BASE_WALL_H - 25), 44, 0.8);
-      if (it.type === 'crystalstar') glowAt(wallAt(WALL_ITEM_Z.crystalstar + WALL_H - BASE_WALL_H - 18), 40, 0.7);
+      if (it.type === 'hanginglantern') glowAt(wallAt(WALL_ITEM_Z.hanginglantern + WALL_H - HANG_REF - 25), 44, 0.8);
+      if (it.type === 'crystalstar') glowAt(wallAt(WALL_ITEM_Z.crystalstar + WALL_H - HANG_REF - 18), 40, 0.7);
       if (it.type === 'lantern') glowAt(at(16), 32, 0.85);
       if (it.type === 'jar') glowAt(at(14), 26, 0.7);
       if (it.type === 'desk') { const r = it.rot % 2; glowAt(proj(it.x + (r ? 0.55 : 1.65), it.y + (r ? 1.65 : 0.55), 46), 30, 0.8); }

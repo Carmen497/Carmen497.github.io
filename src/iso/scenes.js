@@ -6,7 +6,7 @@
 //   fore    → lo que va por delante de los muebles (rayos de luz, pétalos, la parte delantera de la cúpula…)
 //   lights  → lo que brilla y no se apaga con el modo noche (velas flotantes, luciérnagas…)
 import { WALL_H as H, proj, f1, poly, shade, box, cyl, faceX, faceY, floorM, hashFrac as rnd, skyColors } from './geom.js';
-import { cozy, hobbit, nest, attic, vault } from './cozy.js';
+import { cozy, hobbit, nest, attic, vault, ledge, gallery } from './cozy.js';
 import { chandelier, hangingLamps, floorInlay, fairyRing, motes, butterflies, birds, pennant, timeMode } from './ambience.js';
 
 const BIG = 4000;
@@ -77,14 +77,35 @@ function skyline(N, uid) {
 // =====================================================================================
 // Paredes
 // =====================================================================================
-export function wallScene(room, N, uid, night) {
+export function wallScene(room, N, uid, night, gaps = { a: [], b: [] }) {
   const fn = {
     stone: castle, timber: tavern, logs: cabin, wainscot: victorian, stripes: fairytale,
     leaves: forest, glass: glasshouse, stars: tower, shoji: zen, wind,
     cozy, hobbit, nest, attic, vault,
   }[room.wallStyle];
-  return fn ? fn(room, N, uid, night) : plain(room, N);
+  const sc = fn ? fn(room, N, uid, night) : plain(room, N);
+  // Arriba de las paredes (por encima de las estanterías): una balda con cosas o una galería de libros
+  const hi = HIGH[room.wallStyle || 'plain'];
+  if (hi && !sc.hideWalls) {
+    const dark = night || skyColors(new Date().getHours())[0] === '#1c2448';
+    sc.walls = (sc.walls || '') + onWalls(N, (id, W) => hi[0] === 'gallery'
+      ? gallery(W, H > 300 ? 12 : 14, id, { wood: hi[1], gaps: gaps[id] || [] })
+      : ledge(W, H > 300 ? 46 : 74, id, hi[2], { wood: hi[1], gaps: gaps[id] || [], dark }));
+  }
+  return sc;
 }
+const HIGH = {
+  plain: ['ledge', '#7a4f2e', ['books', 'pot', 'jar', 'plate', 'books', 'candle', 'frame']],
+  cozy: ['ledge', '#6b4426', ['books', 'pot', 'jar', 'plate', 'books', 'candle', 'frame', 'clock']],
+  hobbit: ['ledge', '#6b4426', ['plate', 'jar', 'pot', 'books', 'plate', 'mug', 'candle']],
+  attic: ['ledge', '#5a3a22', ['books', 'jar', 'bottle', 'pot', 'books', 'clock', 'candle']],
+  nest: ['ledge', '#5a3a22', ['pot', 'jar', 'candle', 'pot', 'books', 'jar']],
+  timber: ['ledge', '#5a3c28', ['mug', 'plate', 'bottle', 'candle', 'mug', 'jar']],
+  logs: ['ledge', '#5a3a22', ['jar', 'plate', 'pot', 'candle', 'books', 'mug']],
+  stars: ['ledge', '#3a2a3a', ['bottle', 'books', 'candle', 'jar', 'bottle']],
+  wainscot: ['gallery', '#3a2418'],
+  vault: ['gallery', '#3a2a22'],
+};
 
 function plain(room, N) {
   const w = room.wall || '#e9d8c0';

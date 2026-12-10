@@ -1,8 +1,8 @@
 // Herramientas de dibujo isométrico compartidas por la sala (room.js) y los ambientes (scenes.js).
 // Coordenadas del mundo: x hacia abajo-derecha, y hacia abajo-izquierda (en casillas), z hacia arriba (en píxeles).
 
-// Alto de las paredes: 170, o más si hay estanterías una encima de otra (lo fija renderRoom)
-export const BASE_WALL_H = 170;
+// Alto de las paredes: 232 (bastante más que una estantería, para que se vea la decoración de arriba), o más si hay estanterías una encima de otra (lo fija renderRoom)
+export const BASE_WALL_H = 232;
 export let WALL_H = BASE_WALL_H;
 export function setWallH(v) { WALL_H = v; }
 
