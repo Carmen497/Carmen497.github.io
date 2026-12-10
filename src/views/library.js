@@ -12,6 +12,7 @@ import {
 } from '../iso/room.js';
 import { THEMES, themeById, applyTheme, restorePrevDecor, themeSampleRoom, addToAllRooms, removeFromAllRooms, otherRooms, upgradeRoom } from '../iso/themes.js';
 import { pickFiles } from '../importer.js';
+import { themeThumb, warmThumbs } from '../iso/thumbs.js';
 import { openShelf } from './shelf.js';
 import { openBook } from './book.js';
 
@@ -73,6 +74,8 @@ async function roomView(container, nav) {
   const raster = matchMedia('(pointer: coarse)').matches;
   const overlay = h('div', { class: 'room-overlay' });
   container.append(wrap, overlay);
+  // Las miniaturas del selector de salas se preparan en segundo plano (la primera vez; luego ya están guardadas)
+  setTimeout(() => warmThumbs(SAMPLE_BOOKS), 4000);
 
   let edit = false, selectedId = null, placing = null;
   // Si hay temporada (p. ej. Navidad), el catálogo se abre en ella
@@ -652,18 +655,24 @@ async function roomView(container, nav) {
       } }, icon('rotate', 18), prev ? `Volver a la anterior (${prev.label})` : 'Volver a la decoración anterior'));
     }
     const grid = h('div', { class: 'theme-grid' });
+    // Las miniaturas son imágenes ya pintadas (y guardadas): se van poniendo de una en una
+    const thumbs = [];
     for (const t of THEMES) {
-      const pv = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      const sample = themeSampleRoom(t);
-      const vb = roomViewBox(8, sample);
-      pv.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
-      pv.innerHTML = renderRoom(sample, SAMPLE_BOOKS, { labels: false, uid: 'th-' + t.id + '-' });
+      const pv = h('div', { class: 'theme-thumb' });
+      thumbs.push([t, pv]);
       const on = room.theme === t.id, mine = !on && room.decors?.[t.id];
       grid.append(h('button', { class: `theme-card ${on ? 'on' : ''}`, onclick: () => pick(t) }, pv,
         h('strong', {}, t.label), h('span', { class: 'muted small' }, on ? 'Es la que tienes ahora' : mine ? 'Con tu decoración guardada' : t.desc)));
     }
     body.append(grid);
     const s = sheet(body, { title: 'Salas decoradas', tall: true });
+    (async () => {
+      for (const [t, pv] of thumbs) {
+        if (!pv.isConnected && !document.body.contains(grid)) return;
+        const url = await themeThumb(t, SAMPLE_BOOKS);
+        if (url) pv.append(h('img', { src: url, alt: '', decoding: 'async' }));
+      }
+    })();
     async function pick(t) {
       if (room.theme === t.id) {
         // La que ya tienes: se puede dejar como venía de serie
