@@ -12,7 +12,7 @@ export const THEMES = [
   {
     id: 'acogedora', label: 'Rincón acogedor', desc: 'La sala de siempre, con lucecitas, plantas colgando y luz de tarde',
     wall: '#ecd9bb', wallStyle: 'cozy', floor: 'wood',
-    items: [b('window', 6), a('painting', 1, { color: '#6d9a8b', art: 'flores' }), b('clock', 3), a('hanginglantern', 6), b('hanginglantern', 0),
+    items: [f('fireplace', 0, 5, { rot: 1, color: '#c48a6a' }), m('candles', 0), m('plant', 1), b('window', 6), a('painting', 1, { color: '#6d9a8b', art: 'flores' }), b('clock', 3), a('hanginglantern', 6), b('hanginglantern', 0),
       f('rug', 3, 3, { color: '#b65b48' }), f('armchair', 4, 4, { color: '#4f7a6b' }), f('lamp', 6, 4), f('plant', 7, 1), f('table', 3, 5),
       f('cat', 2, 6, { color: '#e0a15b' }), f('pouf', 3, 4, { color: '#d9b26a' }), f('jar', 5, 5), f('stack', 2, 4), f('bigplant', 0, 7),
       f('fern', 7, 7), f('stack', 6, 6), f('lantern', 1, 6), f('globe', 7, 4), f('cactus', 0, 1), f('sofa', 4, 6, { color: '#c9733a' }), f('plant', 3, 0)],
@@ -29,7 +29,7 @@ export const THEMES = [
   {
     id: 'nido', label: 'Árbol nido', desc: 'Una casita de madera en lo alto de un árbol gigante en flor, con farolillos y setas que brillan',
     wall: '#8a5a3b', wallStyle: 'nest', floor: 'wood',
-    items: [b('hanginglantern', 3), a('hanginglantern', 5), b('vines', 5), a('vines', 0), a('fireflies', 1), b('window', 6),
+    items: [f('fireplace', 0, 5, { rot: 1, color: '#9a8466' }), m('lantern', 0), m('jar', 1), b('hanginglantern', 3), a('hanginglantern', 5), b('vines', 5), a('vines', 0), a('fireflies', 1), b('window', 6),
       f('roundrug', 2, 3, { color: '#7a5a9e' }), f('armchair', 2, 3, { color: '#c25b7a' }), f('pouf', 4, 4, { color: '#4a8fa8' }), f('jar', 3, 4),
       f('blossomtree', 7, 1), f('blossomtree', 0, 7), f('ladder', 3, 0, { color: '#6b4a33' }), f('stack', 5, 5), f('lantern', 6, 3),
       f('fern', 6, 6), f('cat', 4, 6, { color: '#e9e4da' }), f('mushrooms', 1, 6, { color: '#7a5a9e' }), f('mushrooms', 7, 4, { color: '#4a8fa8' }),
@@ -38,16 +38,16 @@ export const THEMES = [
   {
     id: 'buhardilla', label: 'Buhardilla', desc: 'Bajo el tejado: tablas de madera, ventanuco redondo, escritorio y el pueblo al fondo',
     wall: '#b98a5a', wallStyle: 'attic', floor: 'wood',
-    items: [b('archwindow', 6), b('crystalstar', 3), a('crystalstar', 6), a('butterflies', 2), a('starchart', 6), f('desk', 2, 2, { color: '#6b4a33' }),
+    items: [f('fireplace', 0, 5, { rot: 1, color: '#a0583e' }), m('mantelclock', 0), m('plant', 1), b('archwindow', 6), b('crystalstar', 3), a('crystalstar', 6), a('butterflies', 2), a('starchart', 6), f('desk', 2, 2, { color: '#6b4a33' }),
       f('rug', 3, 4, { color: '#b6532f' }), f('armchair', 5, 4, { color: '#8c2b3a' }), f('telescope', 6, 2), f('globe', 1, 6),
       f('cat', 4, 5, { color: '#1e1a22' }), f('plant', 7, 1), f('jar', 2, 5), f('hourglass', 6, 6), f('stack', 1, 4), f('bigplant', 0, 1),
-      f('chest', 3, 0, { color: '#7a4a2a' }), f('lantern', 7, 7), f('stack', 0, 6), f('pouf', 4, 6, { color: '#d9b26a' }), f('fern', 7, 4),
+      f('chest', 3, 0, { color: '#7a4a2a' }), f('lantern', 7, 7), f('stack', 2, 7), f('pouf', 4, 6, { color: '#d9b26a' }), f('fern', 7, 4),
       f('lamp', 1, 2), f('openbook', 5, 6), f('cactus', 0, 0)],
   },
   {
     id: 'encantada', label: 'Biblioteca encantada', desc: 'Bóveda azul pintada de estrellas, galería de libros, libros que vuelan y velas flotantes',
     wall: '#2c4a6b', wallStyle: 'vault', floor: 'nightstone',
-    items: [a('moonbanner', 1, { color: '#1f2f5a' }), b('moonbanner', 6, { color: '#7a2e4a' }), b('starchart', 3), a('crystalstar', 6), b('hanginglantern', 0),
+    items: [f('fireplace', 0, 5, { rot: 1, color: '#55628f' }), m('crystalball', 0), m('candles', 1), b('archwindow', 6), a('moonbanner', 1, { color: '#1f2f5a' }), b('moonbanner', 4.5, { color: '#7a2e4a' }), b('starchart', 1.5), a('crystalstar', 6), b('hanginglantern', 0),
       f('moonrug', 3, 3, { color: '#1f2f5a' }), f('armchair', 3, 3, { color: '#2e4a7a' }), f('openbook', 4, 4), f('lantern', 2, 4), f('globe', 6, 1),
       f('telescope', 6, 5), f('ladder', 3, 0, { color: '#5a3d2b' }), f('candles', 1, 6), f('stack', 5, 6), f('crystalball', 6, 3), f('cat', 4, 6, { color: '#2c2a30' }),
       f('desk', 1, 2, { color: '#4a3a5a', rot: 1 }), f('stack', 0, 7), f('hourglass', 7, 7), f('candles', 7, 3), f('bigplant', 0, 1), f('stack', 2, 6), f('cauldron', 6, 7)],
@@ -55,7 +55,7 @@ export const THEMES = [
   {
     id: 'taberna', label: 'Taberna medieval', desc: 'Vigas de madera, chimenea, barriles, jarras y velas',
     wall: '#dcc8a6', wallStyle: 'timber', floor: 'darkwood',
-    items: [f('fireplace', 0, 5, { rot: 1 }), m('candles', 0), m('hourglass', 1), a('shield', 5.5, { color: '#7a2e2e' }), a('torch', 1), b('torch', 7), b('banner', 3, { color: '#7a2e2e' }),
+    items: [f('fireplace', 0, 5, { rot: 1 }), m('candles', 0), m('hourglass', 1), a('shield', 5.5, { color: '#7a2e2e' }), a('torch', 1), b('window', 6), b('torch', 1), b('banner', 3, { color: '#7a2e2e' }),
       f('barrel', 6, 0), f('barrel', 7, 0), f('barrel', 7, 1), f('chest', 3, 0, { color: '#6b4226' }), f('rug', 2, 3, { color: '#8c4a2a' }),
       f('table', 3, 4), f('pouf', 2, 4, { color: '#7a5230' }), f('pouf', 4, 4, { color: '#7a5230' }), f('candles', 5, 5), f('stack', 6, 4), f('cat', 1, 6, { color: '#7a6a5a' }),
       f('woodpile', 0, 7), f('table', 5, 2), f('pouf', 6, 2, { color: '#7a5230' }), f('lantern', 7, 6), f('barrel', 0, 2), f('candles', 3, 7), f('plant', 7, 3)],
@@ -63,7 +63,7 @@ export const THEMES = [
   {
     id: 'castillo', label: 'Castillo medieval', desc: 'Almenas, piedra, armaduras y un trono',
     wall: '#a39a8d', wallStyle: 'stone', floor: 'flagstone',
-    items: [b('balcony', 6), a('tapestry', 5, { color: '#6a2c3a' }), a('torch', 2), a('torch', 7), b('torch', 0), b('shield', 3, { color: '#2e4a7a' }),
+    items: [f('fireplace', 0, 5, { rot: 1, color: '#8e877c' }), m('candles', 0), m('hourglass', 1), b('balcony', 6), a('tapestry', 5, { color: '#6a2c3a' }), a('torch', 2), a('torch', 7), b('torch', 0), b('shield', 3, { color: '#2e4a7a' }),
       a('banner', 0, { color: '#8c2b3a' }), f('armor', 6, 0), f('armor', 0, 2),
       f('rug', 2, 3, { color: '#8c2b3a' }), f('throne', 3, 2, { color: '#8c2b3a' }), f('chest', 1, 6, { color: '#5a3a24' }), f('candles', 5, 2), f('candles', 6, 5),
       f('barrel', 7, 0), f('chest', 3, 0, { color: '#7a4a2a' }), f('stack', 5, 6), f('lantern', 0, 7), f('table', 4, 4), f('pouf', 5, 4, { color: '#8c2b3a' }), f('cat', 2, 6, { color: '#7a6a5a' })],
@@ -71,7 +71,7 @@ export const THEMES = [
   {
     id: 'viento', label: 'Casa del Viento', desc: 'Palacio en la montaña con arcos abiertos al cielo estrellado y la ciudad del valle',
     wall: '#c9a57e', wallStyle: 'wind', floor: 'nightstone',
-    items: [a('candelabra', 1), b('candelabra', 3), f('roundrug', 3, 3, { color: '#2e3a6b' }), f('sofa', 2, 5, { color: '#2e3a6b' }),
+    items: [f('fireplace', 0, 5, { rot: 1, color: '#d8c3a0' }), m('candles', 0), m('plant', 1), b('archwindow', 6), a('candelabra', 1), b('candelabra', 3), f('roundrug', 3, 3, { color: '#2e3a6b' }), f('sofa', 2, 5, { color: '#2e3a6b' }),
       f('armchair', 5, 4, { color: '#3d4a85' }), f('table', 4, 4), f('pouf', 2, 3, { color: '#c9b8e8' }), f('bigplant', 7, 1), f('plant', 0, 1),
       f('stack', 6, 6), f('candles', 5, 6), f('cat', 1, 6, { color: '#2c2a30' }), f('lantern', 7, 4), f('fern', 0, 7), f('globe', 3, 0),
       f('telescope', 6, 2), f('stack', 1, 2), f('jar', 7, 7), f('plant', 4, 7)],
@@ -79,7 +79,7 @@ export const THEMES = [
   {
     id: 'hadas', label: 'Bosque de hadas', desc: 'Al aire libre entre árboles, con setas y luciérnagas',
     wall: '#b7cfa9', wallStyle: 'leaves', floor: 'moss',
-    items: [b('vines', 0), a('vines', 5), b('fireflies', 5), a('fireflies', 0), f('mushrooms', 6, 1, { color: '#d9443a' }),
+    items: [f('fireplace', 0, 5, { rot: 1, color: '#8a9a78' }), m('lantern', 0), m('jar', 1), b('window', 6), b('vines', 0), a('vines', 5), b('fireflies', 3), a('fireflies', 0), f('mushrooms', 6, 1, { color: '#d9443a' }),
       f('mushrooms', 1, 6, { color: '#e0a03a' }), f('mushrooms', 5, 6, { color: '#d9443a' }), f('roundrug', 2, 3, { color: '#d9c27a' }),
       f('armchair', 2, 3, { color: '#7aa06a' }), f('stump', 3, 4), f('stump', 6, 5), f('fern', 7, 0), f('bigplant', 6, 0), f('plant', 0, 1),
       f('blossomtree', 0, 7), f('fern', 7, 3), f('jar', 4, 5), f('lantern', 3, 6), f('mushrooms', 7, 7, { color: '#7a5a9e' }), f('stack', 2, 5), f('cat', 5, 3, { color: '#e0a15b' }), f('fern', 3, 0)],
@@ -87,14 +87,14 @@ export const THEMES = [
   {
     id: 'botanica', label: 'Cúpula botánica', desc: 'Invernadero de cristal con cúpula, palmeras y fuente',
     wall: '#e2efe9', wallStyle: 'glass', floor: 'terracotta',
-    items: [b('vines', 0), a('vines', 5), f('palm', 6, 1), f('palm', 0, 6), f('bigplant', 3, 0), f('fern', 0, 1), f('fountain', 3, 3),
+    items: [f('fireplace', 0, 5, { rot: 1, color: '#c9b9a0' }), m('plant', 0), m('jar', 1), b('archwindow', 6), b('vines', 0), a('vines', 5), f('palm', 6, 1), f('palm', 1, 7), f('bigplant', 3, 0), f('fern', 0, 1), f('fountain', 3, 3),
       f('bench', 4, 6), f('cactus', 7, 4), f('plant', 7, 6), f('fern', 6, 4), f('cat', 2, 5, { color: '#e0a15b' }),
       f('blossomtree', 7, 0), f('plant', 0, 2), f('bonsai', 2, 2), f('cactus', 1, 7), f('fern', 5, 3), f('stack', 3, 6), f('bigplant', 0, 7)],
   },
   {
     id: 'mago', label: 'Torre del mago', desc: 'Velas flotantes, círculo mágico, pociones y bola de cristal',
     wall: '#3d3454', wallStyle: 'stars', floor: 'darkwood',
-    items: [b('archwindow', 6), a('stars', 5), b('stars', 0), a('candelabra', 1), b('candelabra', 3), a('wallshelf', 6, { color: '#5a3d2b' }), a('crystalstar', 3),
+    items: [f('fireplace', 0, 5, { rot: 1, color: '#5a4f6e' }), m('crystalball', 0), m('candles', 1), b('archwindow', 6), a('stars', 5), b('stars', 0), a('candelabra', 1), b('candelabra', 3), a('wallshelf', 6, { color: '#5a3d2b' }), a('crystalstar', 3),
       f('roundrug', 2, 3, { color: '#5a3d7a' }), f('armchair', 2, 3, { color: '#5a3d7a' }), f('crystalball', 3, 4), f('cauldron', 6, 4),
       f('globe', 6, 2), f('candles', 1, 6), f('stack', 2, 6), f('stack', 4, 2), f('cat', 5, 5, { color: '#2c2a30' }),
       f('telescope', 7, 1), f('hourglass', 4, 6), f('openbook', 5, 3), f('candles', 7, 6), f('chest', 0, 7, { color: '#4a3a5a' }), f('mushrooms', 3, 0, { color: '#7a5a9e' }), f('ladder', 0, 2, { color: '#5a3d2b' })],
@@ -102,7 +102,7 @@ export const THEMES = [
   {
     id: 'zen', label: 'Jardín zen', desc: 'Papel de arroz, tatami, bonsái y farolillos',
     wall: '#efe6d0', wallStyle: 'shoji', floor: 'tatami',
-    items: [b('paperlanterns', 5), a('paperlanterns', 0), f('bonsai', 6, 1), f('stonelantern', 7, 0), f('stonelantern', 0, 6),
+    items: [f('fireplace', 0, 5, { rot: 1, color: '#c8c0b0' }), m('bonsai', 0), m('candles', 1), b('window', 6), b('paperlanterns', 3), a('paperlanterns', 0), f('bonsai', 6, 1), f('stonelantern', 7, 0), f('stonelantern', 1, 7),
       f('table', 3, 4), f('pouf', 2, 4, { color: '#a33a2e' }), f('pouf', 4, 4, { color: '#3f5f4a' }), f('bigplant', 7, 3), f('plant', 0, 1), f('cat', 6, 6, { color: '#e9e4da' }),
       f('bonsai', 3, 0), f('fern', 0, 7), f('stack', 5, 5), f('lantern', 7, 6), f('plant', 2, 6), f('cactus', 6, 3), f('jar', 3, 6)],
   },
@@ -270,12 +270,37 @@ export function themeSampleRoom(theme) {
   return room;
 }
 
-// El «Rincón acogedor» de antes (pared lisa) pasa a ser el nuevo, con lucecitas, zócalo y plantas colgando
+// El «Rincón acogedor» de antes (pared lisa) pasa a ser el nuevo, con lucecitas, zócalo y plantas colgando.
+// Y todas las salas tienen ventana y chimenea: a las que ya tenías guardadas sin ellas se les ponen una vez.
 export function upgradeRoom(room) {
+  let changed = false;
   if ((room.theme || 'acogedora') === 'acogedora' && (room.wallStyle || 'plain') === 'plain' && !room.cozyDone) {
-    room.wallStyle = 'cozy'; room.cozyDone = true; return true;
+    room.wallStyle = 'cozy'; room.cozyDone = true; changed = true;
   }
   const d = room.decors?.acogedora;
-  if (d && (d.wallStyle || 'plain') === 'plain' && !room.cozyDone) { d.wallStyle = 'cozy'; room.cozyDone = true; return true; }
-  return false;
+  if (d && (d.wallStyle || 'plain') === 'plain' && !room.cozyDone) { d.wallStyle = 'cozy'; room.cozyDone = true; changed = true; }
+  if (!room.fixturesAll) {
+    room.fixturesAll = true; changed = true;
+    rememberFixtures(room);
+    // Si aún no se sabe dónde va alguna, se toma de las salas guardadas que la tienen
+    for (const dec of Object.values(room.decors || {})) for (const it of dec.items) {
+      const k = FIXTURE[it.type];
+      if (k && !room.fixtures[k]) room.fixtures[k] = catalogOf(it.type).wall ? { wall: it.wall, p: it.p } : { x: it.x, y: it.y, rot: it.rot || 0 };
+    }
+    const hidden = room.hiddenTypes || {};
+    const missing = (themeId, items) => {
+      const t = themeById(themeId);
+      if (!t) return [];
+      const have = new Set(items.map((i) => FIXTURE[i.type]).filter(Boolean));
+      return alignFixtures(room, t.items.filter((i) => FIXTURE[i.type] && !have.has(FIXTURE[i.type]) && !hidden[i.type]));
+    };
+    for (const [id, dec] of Object.entries(room.decors || {})) {
+      if (id === (room.theme || 'acogedora')) continue;
+      const add = missing(id, dec.items);
+      if (add.length) dec.items.unshift(...add.map((i, n) => ({ ...i, id: `${i.type}-fx${n}` })));
+    }
+    const add = missing(room.theme || 'acogedora', room.items);
+    if (add.length) placeAll(room, add, 'fx', false);
+  }
+  return changed;
 }

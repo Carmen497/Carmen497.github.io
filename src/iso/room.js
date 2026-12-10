@@ -478,7 +478,7 @@ function drawStack(it) {
 
 function drawFireplace(it, night) {
   const rot = it.rot % 2;
-  const stone = '#b9a48e';
+  const stone = it.color || '#b9a48e';
   let s;
   const face = (W) => {
     let f = `<rect x="0" y="0" width="${W}" height="70" fill="${shade(stone, 0.95)}"/>`;
