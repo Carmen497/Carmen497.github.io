@@ -185,6 +185,23 @@ function toLines(rows, bodySize) {
   return rows.map(finishRow).filter((r) => r.text).sort((a, b) => b.y - a.y);
 }
 
+// Números de página, estén donde estén (hay PDF que los ponen en grande en mitad del texto): van
+// siempre a la misma altura y suben de uno en uno con las páginas.
+function quitarNumeros(paginas) {
+  const grupos = new Map();
+  paginas.forEach((items, p) => {
+    for (const it of items) {
+      if (!/^\s*\d{1,4}\s*$/.test(it.str || '')) continue;
+      const k = `${Number(it.str) - p}|${Math.round(it.transform[5] / 6)}`;
+      (grupos.get(k) || grupos.set(k, []).get(k)).push([p, it]);
+    }
+  });
+  for (const g of grupos.values()) {
+    if (new Set(g.map(([p]) => p)).size < Math.max(5, paginas.length * 0.3)) continue;
+    for (const [p, it] of g) paginas[p].splice(paginas[p].indexOf(it), 1);
+  }
+}
+
 // Notas, carteles y cartas con letra grande o manuscrita dentro de la historia: son texto, no titulos.
 // Los titulos de verdad repiten tipo de letra al principio de varias paginas o dicen «Capítulo N».
 function buscarNotas(paginas, grande, etiqueta) {
@@ -248,6 +265,7 @@ export async function pdfToEpub(file, onProgress = () => {}) {
     }
     onProgress(i / pdf.numPages * 0.85, `Leyendo página ${i} de ${pdf.numPages}`);
   }
+  quitarNumeros(pageItems);
   const fixes = findFixes(pageItems);
   const rawPages = pageItems.map((items) => groupRows(items, fixes));
   // Tamaño normal de la letra (contando caracteres, para que las capitales no cuenten)
