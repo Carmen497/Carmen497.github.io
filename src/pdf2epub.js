@@ -301,7 +301,9 @@ export async function pdfToEpub(file, onProgress = () => {}) {
       freq.set(k, (freq.get(k) || 0) + 1);
     }
   }
-  const repeated = new Set([...freq].filter(([, n]) => n >= Math.max(3, pdf.numPages * 0.3)).map(([k]) => k));
+  // (o una frase larga idéntica en bastantes bordes: el pie que algunos libros ponen al acabar cada capítulo)
+  const repeated = new Set([...freq].filter(([k, n]) => n >= Math.max(3, pdf.numPages * 0.3)
+    || (n >= Math.max(8, pdf.numPages * 0.05) && (k.match(/\p{L}/gu) || []).length >= 14 && !k.includes('#'))).map(([k]) => k));
   // Marcas de agua y avisos repetidos en medio de la página («Descargado de www…»)
   const anywhere = new Map();
   for (const lines of pages) for (const k of new Set(lines.map((l) => l.text.replace(/\d+/g, '#')))) anywhere.set(k, (anywhere.get(k) || 0) + 1);
@@ -343,7 +345,8 @@ export async function pdfToEpub(file, onProgress = () => {}) {
   };
   const isSeparator = (t) => t.length <= 12 && !/[\p{L}\p{N}]/u.test(t);
   // Títulos escritos con letra normal pero reconocibles («CAPÍTULO 3», «Prólogo»)
-  const KEYWORD = /^(cap[ií]tulo|chapter|parte|libro|pr[oó]logo|ep[ií]logo|introducci[oó]n|interludio|pre[aá]mbulo|agradecimientos|nota del autor|nota de la autora)\b/i;
+  // («Parte» y «Libro» solo con su número: «Parte de él esperaba…» es una frase)
+  const KEYWORD = /^((?:parte|libro)(?=\s*$|\s+(?:\d|[IVXLC]+\b|un[oa]\b|dos\b|tres\b|cuatro\b|cinco\b|seis\b|siete\b|ocho\b|nueve\b|diez\b|primer|segund|tercer|cuart|quint|final\b))|cap[ií]tulo|chapter|pr[oó]logo|ep[ií]logo|introducci[oó]n|interludio|pre[aá]mbulo|agradecimientos|nota del autor|nota de la autora)\b/i;
   // Si casi cada página tendría un «título», es que el PDF usa letras de varios tamaños en el
   // texto normal: entonces solo cuentan como títulos las claramente grandes
   let headRatio = 1.25;
