@@ -26,6 +26,10 @@ function cleanStr(s) {
     .replace(/[‐‑]/g, '-');
 }
 
+// Signos de la fuente «Symbol»: muchas novelas hechas con Word guardan asi la raya de dialogo
+const SIMBOLOS = { 0xF0BE: '—', 0xF02D: '-', 0xF0B7: '•', 0xF0BC: '…', 0xF0A3: '≤', 0xF0B3: '≥', 0xF0B0: '°', 0xF0B1: '±', 0xF0B4: '×', 0xF0AE: '→', 0xF0AB: '↔', 0xF0AC: '←' };
+const simbolos = (s) => [...s].map((c) => SIMBOLOS[c.codePointAt(0)] || c).join('');
+
 // Letras «codificadas»: algunos PDF no dicen qué letra es cada dibujo de su fuente y el texto sale
 // como símbolos («+RODÃ…»). Casi siempre cada letra está desplazada un número fijo de posiciones
 // (o metida en la zona privada U+F000 de las fuentes de símbolos). Se mide cómo de «legible»
@@ -69,6 +73,8 @@ export function findFixes(pagesItems) {
   }
   const fixes = new Map();
   for (const [font, sample] of byFont) {
+    // Una fuente con dos o tres signos distintos (rayas, adornos) no es un texto cifrado
+    if (new Set(sample.replace(/\s/g, '')).size < 8) continue;
     const r0 = readability(sample);
     if (legible(r0)) continue;
     let best = null;
@@ -98,7 +104,7 @@ function groupRows(items, fixes) {
     if (!str.trim()) continue;
     let row = rows.find((r) => Math.abs(r.y - y) < Math.min(size, r.base) * 0.45);
     if (!row) { row = { y, base: size, parts: [] }; rows.push(row); }
-    row.parts.push({ x, y, str, w: it.width || 0, size });
+    row.parts.push({ x, y, str, w: it.width || 0, size, it: it.it });
   }
   return rows;
 }
@@ -141,6 +147,9 @@ function finishRow(r) {
     // Índices: «Capítulo 3 ........ 45» o «Por el autor ______ 342» → «Capítulo 3»
     .replace(/\s*(?:_{3,}|(?:[.·…∙]\s?){5,})[\s_.·…∙]*\d{0,4}\s*$/, '')
     .replace(/(\S)\s*(?:_{3,}|(?:[.·…∙]\s?){5,})[\s_.·…∙]*(\d{1,4}\b)/g, '$1 $2');
+  const letras = r.parts.flatMap((p) => [...p.str.replace(/\s+/g, '')].map((ch) => [ch, p.it]));
+  for (const ch of [...(r.prefix || '')].reverse()) letras.unshift([ch, false]);
+  r.letras = letras.map((x) => x[0]).join('') === r.text.replace(/\s+/g, '') ? letras : [...r.text.replace(/\s+/g, '')].map((ch) => [ch, false]);
   r.x = r.parts[0].x;
   r.right = last ? last.x + last.w : r.x;
   // Tamaño de la fila = el de la mayoría de sus letras
@@ -178,7 +187,7 @@ export async function pdfToEpub(file, onProgress = () => {}) {
   const data = new Uint8Array(await file.arrayBuffer());
   let pdf;
   try {
-    pdf = await pdfjs.getDocument({ data }).promise;
+    pdf = await pdfjs.getDocument({ data, fontExtraProperties: true }).promise;
   } catch (e) {
     if (e?.name === 'PasswordException') throw new Error('El PDF tiene contraseña. Quítasela primero y vuelve a añadirlo.');
     throw new Error('El PDF está dañado o no se puede leer.');
@@ -192,7 +201,15 @@ export async function pdfToEpub(file, onProgress = () => {}) {
     try {
       const page = await pdf.getPage(i);
       const content = await page.getTextContent();
-      pageItems.push(content.items.map(({ str, transform, width, height, fontName }) => ({ str, transform, width, height, fontName })));
+      const cursivas = new Map();
+      try {
+        await page.getOperatorList();
+        for (const f of new Set(content.items.map((i) => i.fontName).filter(Boolean))) {
+          const fuente = page.commonObjs.has(f) ? page.commonObjs.get(f) : null;
+          cursivas.set(f, !!fuente && (fuente.italic === true || /italic|oblique|cursiv/i.test(fuente.name || '')));
+        }
+      } catch {}
+      pageItems.push(content.items.map(({ str, transform, width, height, fontName }) => ({ str: simbolos(str || ''), transform, width, height, fontName, it: cursivas.get(fontName) || Math.abs(transform?.[2] || 0) > Math.abs(transform?.[3] || 1) * 0.15 })));
       page.cleanup();
     } catch (e) {
       console.warn('página pdf', i, e);
@@ -373,6 +390,7 @@ export async function pdfToEpub(file, onProgress = () => {}) {
     }
   });
   flush();
+  ponerCursivas(chapters, all);
   const named = chapters.filter((c) => c.html.length);
   named.forEach((c, i) => { if (!c.title) c.title = `Parte ${i + 1}`; });
   // Capítulos enormes (un PDF con un solo título al principio): se parten en trozos para que el
@@ -465,4 +483,31 @@ ${cover ? '<meta name="cover" content="cover-img"/>' : ''}
 </package>`);
   const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip' });
   return new File([blob], `${title}.epub`, { type: 'application/epub+zip' });
+}
+
+// Recorre a la vez las letras del PDF y las del resultado (mismo orden) y marca las cursivas.
+function ponerCursivas(chapters, lineas) {
+  const origen = lineas.flatMap((l) => l.letras || []);
+  let k = 0;
+  for (const c of chapters) c.html = c.html.map((h) => {
+    const m = h.match(/^<(p|h2|div)([^>]*)>([\s\S]*)<\/\1>$/);
+    if (!m) return h;
+    let out = '', dentro = false;
+    for (const t of m[3].match(/&(?:amp|lt|gt|quot);|\s+|[^\s]/gu) || []) {
+      if (/^\s+$/.test(t)) { out += t; continue; }
+      const ch = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"' }[t] || t;
+      let j = k;
+      while (j < origen.length && j < k + 40 && origen[j][0] !== ch) j++;
+      let cursiva = dentro;
+      if (origen[j]?.[0] === ch) { cursiva = !!origen[j][1]; k = j + 1; }
+      if (cursiva !== dentro) {
+        if (cursiva) out += '<i>';
+        else out = out.replace(/(\s*)$/, '</i>$1');
+        dentro = cursiva;
+      }
+      out += t;
+    }
+    if (dentro) out += '</i>';
+    return m[1] === 'p' ? '<p' + m[2] + '>' + out + '</p>' : h;
+  });
 }
