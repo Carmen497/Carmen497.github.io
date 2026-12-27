@@ -104,7 +104,7 @@ function groupRows(items, fixes) {
     if (!str.trim()) continue;
     let row = rows.find((r) => Math.abs(r.y - y) < Math.min(size, r.base) * 0.45);
     if (!row) { row = { y, base: size, parts: [] }; rows.push(row); }
-    row.parts.push({ x, y, str, w: it.width || 0, size, it: it.it });
+    row.parts.push({ x, y, str, w: it.width || 0, size, it: it.it, fuente: it.fuente });
   }
   return rows;
 }
@@ -123,7 +123,7 @@ function finishRow(r) {
     letterGap = gs[Math.floor(gs.length / 2)];
   }
   let text = r.prefix || '', last = null;
-  const bySize = new Map();
+  const bySize = new Map(), porFuente = new Map();
   for (const p of r.parts) {
     // El hueco entre palabras se mide con la letra de cada trozo, no con la más grande de la fila
     // (una letra capital enorme hacía que se perdieran los espacios: «Aveníanentrelaceremonia»)
@@ -138,6 +138,7 @@ function finishRow(r) {
     last = p;
     const k = Math.round(p.size * 10) / 10;
     bySize.set(k, (bySize.get(k) || 0) + p.str.trim().length);
+    porFuente.set(p.fuente, (porFuente.get(p.fuente) || 0) + p.str.trim().length);
   }
   // Letras separadas dentro de un mismo trozo: «C A P Í T U L O  1» → «CAPÍTULO 1»
   if (/^(?:\S {1,3}){3,}\S$/.test(text.trim()) && text.trim().split(/ +/).every((t) => t.length === 1)) {
@@ -154,6 +155,7 @@ function finishRow(r) {
   r.right = last ? last.x + last.w : r.x;
   // Tamaño de la fila = el de la mayoría de sus letras
   r.size = [...bySize].sort((a, b) => b[1] - a[1])[0][0];
+  r.fuente = [...porFuente].sort((a, b) => b[1] - a[1])[0][0];
   return r;
 }
 
@@ -183,6 +185,34 @@ function toLines(rows, bodySize) {
   return rows.map(finishRow).filter((r) => r.text).sort((a, b) => b.y - a.y);
 }
 
+// Notas, carteles y cartas con letra grande o manuscrita dentro de la historia: son texto, no titulos.
+// Los titulos de verdad repiten tipo de letra al principio de varias paginas o dicen «Capítulo N».
+function buscarNotas(paginas, grande, etiqueta) {
+  const notas = new Set(), inicios = new Map(), titulos = new Set();
+  const raro = (t) => /^[^\p{L}\p{N}]*\p{Ll}/u.test(t) || /^[·•▪]/.test(t);
+  paginas.forEach((ls, p) => {
+    for (const l of ls) if (grande(l) && etiqueta(l.text)) titulos.add(l.fuente);
+    if (ls[0] && grande(ls[0]) && !raro(ls[0].text)) (inicios.get(ls[0].fuente) || inicios.set(ls[0].fuente, new Set()).get(ls[0].fuente)).add(p);
+  });
+  for (const [f, ps] of inicios) if (ps.size >= 3) titulos.add(f);
+  const alturas = paginas.filter((ls) => ls.length > 5).map((ls) => ls[ls.length - 1].y).sort((a, b) => a - b);
+  const abajo = alturas[Math.floor(alturas.length / 4)] ?? 0;
+  paginas.forEach((ls, p) => {
+    for (let i = 0; i < ls.length; i++) {
+      if (!grande(ls[i])) continue;
+      let j = i;
+      while (j + 1 < ls.length && grande(ls[j + 1]) && ls[j + 1].fuente === ls[i].fuente) j++;
+      const bloque = ls.slice(i, j + 1), largo = bloque.reduce((n, l) => n + l.text.length, 0);
+      const antes = paginas[p - 1], llena = antes?.length > 5 && antes[antes.length - 1].y < abajo + antes[antes.length - 1].size * 3;
+      const parrafo = bloque.length >= 4 && largo > 160;
+      const suelta = titulos.size && !titulos.has(ls[i].fuente) && !bloque.some((l) => etiqueta(l.text)) && (i > 0 || raro(ls[i].text) || llena);
+      if (parrafo || suelta) bloque.forEach((l) => notas.add(l));
+      i = j;
+    }
+  });
+  return notas;
+}
+
 export async function pdfToEpub(file, onProgress = () => {}) {
   const data = new Uint8Array(await file.arrayBuffer());
   let pdf;
@@ -201,15 +231,16 @@ export async function pdfToEpub(file, onProgress = () => {}) {
     try {
       const page = await pdf.getPage(i);
       const content = await page.getTextContent();
-      const cursivas = new Map();
+      const cursivas = new Map(), nombres = new Map();
       try {
         await page.getOperatorList();
         for (const f of new Set(content.items.map((i) => i.fontName).filter(Boolean))) {
           const fuente = page.commonObjs.has(f) ? page.commonObjs.get(f) : null;
+          nombres.set(f, (fuente?.name || f).replace(/^[A-Z]{6}\+/, ''));
           cursivas.set(f, !!fuente && (fuente.italic === true || /italic|oblique|cursiv/i.test(fuente.name || '')));
         }
       } catch {}
-      pageItems.push(content.items.map(({ str, transform, width, height, fontName }) => ({ str: simbolos(str || ''), transform, width, height, fontName, it: cursivas.get(fontName) || Math.abs(transform?.[2] || 0) > Math.abs(transform?.[3] || 1) * 0.15 })));
+      pageItems.push(content.items.map(({ str, transform, width, height, fontName }) => ({ str: simbolos(str || ''), transform, width, height, fontName, fuente: nombres.get(fontName) || fontName, it: cursivas.get(fontName) || Math.abs(transform?.[2] || 0) > Math.abs(transform?.[3] || 1) * 0.15 })));
       page.cleanup();
     } catch (e) {
       console.warn('página pdf', i, e);
@@ -265,7 +296,8 @@ export async function pdfToEpub(file, onProgress = () => {}) {
     if (/^(p[aá]g(ina)?\.?\s*)?\d{1,4}\s*(de|of|\/)\s*\d{1,4}$/i.test(l.text)) return false; // «Página 3 de 200»
     const k = l.text.replace(/\d+/g, '#');
     const edge = idx < 2 || idx >= lines.length - 2;
-    return !(edge && repeated.has(k)) && !watermark(k);
+    // (con letra grande no es un encabezado de página: es el título de un capítulo corto)
+    return !(edge && repeated.has(k) && l.size < bodySize0 * 1.25) && !watermark(k);
   }));
 
   const all = clean.flat();
@@ -302,6 +334,9 @@ export async function pdfToEpub(file, onProgress = () => {}) {
   // Parece un título corto: un número, «Capítulo 4», «Uno», hasta tres palabras
   const strictLabel = (t) => KEYWORD.test(t) || /^[\d\s.:\-–—IVXLCDM]+$/.test(t);
   const labelLike = (t) => KEYWORD.test(t) || /^[\d\s.:\-–—IVXLCDM]+$/.test(t) || (t.split(/\s+/).length <= 3 && !/[,;]$/.test(t));
+  const notas = buscarNotas(clean, (l) => l.size > bodySize * headRatio && /[\p{L}\p{N}]/u.test(l.text), strictLabel);
+  // Una pagina con muchos «Capítulo N» seguidos es un indice, no el principio de muchos capitulos
+  const esIndice = clean.map((ls) => ls.filter((l) => KEYWORD.test(l.text) && /\d/.test(l.text) && l.text.length < 60).length >= 5);
   let bigText = false;
   let pagesInChapter = 0;
   clean.forEach((lines, pIdx) => {
@@ -314,7 +349,8 @@ export async function pdfToEpub(file, onProgress = () => {}) {
       //    y las grandes que la siguen
       //  - el texto normal que viene después continúa la frase del «título» («…músculos de la» / «cadera que…»)
       // (un título sí puede tener dos líneas o varias frases: «¡Eureka! Las claves…», «(En el que…» / «…una tarta)»)
-      const large = l.size > bodySize * headRatio;
+      const nota = notas.has(l);
+      const large = l.size > bodySize * headRatio && !nota;
       const lower = /^[^\p{L}]*\p{Ll}/u.test(l.text);
       const sentence = large && ((lower && (/\p{L}{2}[.!?…]\s+\p{L}/u.test(l.text) || /\p{L}\.$/u.test(l.text)))
         || (bigText && !strictLabel(l.text)));
@@ -342,7 +378,7 @@ export async function pdfToEpub(file, onProgress = () => {}) {
       bigText = sentence;
       const isBig = large && l.text.length < 90 && !sentence;
       if (isBig && !/[\p{L}\p{N}]/u.test(l.text)) { flush(); para = l.text; flush(); return; }
-      const keyword = !isBig && KEYWORD.test(l.text) && l.text.length < 60 && !/[,;]$/.test(l.text)
+      const keyword = !isBig && !nota && !esIndice[pIdx] && KEYWORD.test(l.text) && l.text.length < 60 && !/[,;]$/.test(l.text)
         && (!prevL || prevL.y - l.y > lineGap * 1.45) && !para.trim().endsWith('-');
       const isHeading = isBig || keyword;
       if (isHeading) {
@@ -366,8 +402,9 @@ export async function pdfToEpub(file, onProgress = () => {}) {
       const prev = i > 0 ? lines[i - 1] : null;
       // Con letra grande las líneas van más separadas: eso no es un párrafo nuevo
       const bigGap = prev && prev.y - l.y > lineGap * 1.45 * Math.max(1, Math.min(prev.size, l.size) / bodySize);
-      const indented = l.x - leftMargin > bodySize * 0.8;
-      const prevShort = prev && prev.right < rightEdge - bodySize * 3 && /[.!?:»"”)]$/.test(prev.text);
+      const indented = nota ? /^[·•▪–—-]\s/.test(l.text) : l.x - leftMargin > bodySize * 0.8;
+      if (esIndice[pIdx] || (prev && notas.has(prev) !== nota)) flush();
+      const prevShort = prev && !nota && prev.right < rightEdge - bodySize * 3 && /[.!?:»"”)]$/.test(prev.text);
       // Una línea que empieza con raya de diálogo tras una frase terminada es otra intervención
       const newDialogue = /^[—―–]\s?[¿¡«"“A-ZÁÉÍÓÚÑÜ]/.test(l.text) && /[.?!…»"”]$/.test(para.trim());
       const sizeJump = prev ? Math.abs(prev.size - l.size) > bodySize * 0.3 : large;
@@ -391,7 +428,15 @@ export async function pdfToEpub(file, onProgress = () => {}) {
   });
   flush();
   ponerCursivas(chapters, all);
-  const named = chapters.filter((c) => c.html.length);
+  const named = [];
+  for (const c of chapters.filter((x) => x.html.length)) {
+    // «Raeve» solo en una pagina y «CAPÍTULO 1» en la siguiente son un unico capitulo
+    const a = named[named.length - 1];
+    if (a?.title && c.title && a.html.every((h) => /^<(h2|figure)/.test(h)) && /^<h2/.test(c.html[0]) && a.title.length + c.title.length < 110) {
+      a.title = strictLabel(c.title) && !strictLabel(a.title) ? `${c.title}. ${a.title}` : `${a.title}. ${c.title}`;
+      a.html.push(...c.html);
+    } else named.push(c);
+  }
   named.forEach((c, i) => { if (!c.title) c.title = `Parte ${i + 1}`; });
   // Capítulos enormes (un PDF con un solo título al principio): se parten en trozos para que el
   // móvil no tarde ni se atasque al abrirlos. Los trozos siguen bajo el mismo título del índice.
